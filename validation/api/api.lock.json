@@ -1503,7 +1503,7 @@
     "name": "Types.Pure.Set",
     "exports": [
       "type Set<T> = { size : Nat; root : Tree<T> }",
-      "type Tree<T> = { #red : (Tree<T>, T, Tree<T>); #black : (Tree<T>, T, Tree<T>); #leaf }"
+      "type Tree<T> = ?({ #red; #black }, Tree<T>, T, Tree<T>)"
     ]
   },
   {

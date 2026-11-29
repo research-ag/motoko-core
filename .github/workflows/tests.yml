@@ -67,7 +67,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # mops.toml pins moc 1, but core must also work on moc 2.
+        # mops.toml pins the latest moc; core must also work on moc 2.0.0.
         moc: ["", "2.0.0"]
         shard: [0, 1, 2, 3, 4]
     runs-on: ubuntu-24.04
@@ -103,17 +103,19 @@ jobs:
           moc: ${{ matrix.moc }}
       - run: npm test
 
-      # moc 2 removed classical persistence.
-      - name: Tests under legacy persistence
+      # moc 2 removed classical persistence, so this test needs the last moc 1.
+      - name: Tests under legacy persistence (moc 1.16.0)
         if: matrix.moc == ''
-        run: npx ic-mops test List.allocation -- --legacy-persistence
+        run: |
+          npx ic-mops toolchain use moc 1.16.0
+          npx ic-mops test List.allocation -- --legacy-persistence
 
   bench:
     name: bench (moc ${{ matrix.moc || 'pinned' }})
     strategy:
       fail-fast: false
       matrix:
-        moc: ["", "2.2.4"]
+        moc: [""]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6

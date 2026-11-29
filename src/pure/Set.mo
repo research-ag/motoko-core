@@ -625,9 +625,9 @@ module {
 
   func isSubsetHelper<T>(t1 : Tree<T>, t2 : Tree<T>, compare : (T, T) -> Order.Order) : Bool {
     switch (t1, t2) {
-      case (#leaf, _) { true };
-      case (_, #leaf) { false };
-      case ((#red(t1l, x1, t1r) or #black(t1l, x1, t1r)), (#red(t2l, x2, t2r)) or #black(t2l, x2, t2r)) {
+      case (null, _) { true };
+      case (_, null) { false };
+      case (?(_, t1l, x1, t1r), ?(_, t2l, x2, t2r)) {
         switch (compare(x1, x2)) {
           case (#equal) {
             isSubsetHelper(t1l, t2l, compare) and isSubsetHelper(t1r, t2r, compare)
@@ -768,7 +768,7 @@ module {
   ///
   /// Runtime: `O(1)`.
   /// Space: `O(1)`.
-  public func empty<T>() : Set<T> = { root = #leaf; size = 0 };
+  public func empty<T>() : Set<T> = { root = null; size = 0 };
 
   /// Create a new set with a single element.
   ///
@@ -789,7 +789,7 @@ module {
   public func singleton<T>(element : T) : Set<T> {
     {
       size = 1;
-      root = #red(#leaf, element, #leaf)
+      root = ?(#red, null, element, null)
     }
   };
 
@@ -891,7 +891,7 @@ module {
   /// Space: `O(1)`.
   public func isEmpty<T>(self : Set<T>) : Bool {
     switch (self.root) {
-      case (#leaf) { true };
+      case (null) { true };
       case _ { false }
     }
   };
@@ -1060,36 +1060,27 @@ module {
   module Internal {
     public func contains<T>(tree : Tree<T>, compare : (T, T) -> Order.Order, elem : T) : Bool {
       switch tree {
-        case (#black(l, x1, r)) {
+        case (?(_, l, x1, r)) {
           switch (compare(elem, x1)) {
             case (#less) { contains(l, compare, elem) };
             case (#equal) { true };
             case (#greater) { contains(r, compare, elem) }
           }
         };
-        case (#red(l, x1, r)) {
-          switch (compare(elem, x1)) {
-            case (#less) { contains(l, compare, elem) };
-            case (#equal) { true };
-            case (#greater) { contains(r, compare, elem) }
-          }
-        };
-        case (#leaf) { false }
+        case (null) { false }
       }
     };
 
     public func max<V>(m : Tree<V>) : ?V {
       func rightmost(m : Tree<V>) : V {
         switch m {
-          case (#red(_, v, #leaf)) { v };
-          case (#red(_, _, r)) { rightmost(r) };
-          case (#black(_, v, #leaf)) { v };
-          case (#black(_, _, r)) { rightmost(r) };
-          case (#leaf) { Runtime.trap "pure/Set.max() impossible" }
+          case (?(_, _, v, null)) { v };
+          case (?(_, _, _, r)) { rightmost(r) };
+          case (null) { Runtime.trap "pure/Set.max() impossible" }
         }
       };
       switch m {
-        case (#leaf) { null };
+        case (null) { null };
         case (_) { ?rightmost(m) }
       }
     };
@@ -1097,48 +1088,39 @@ module {
     public func min<V>(m : Tree<V>) : ?V {
       func leftmost(m : Tree<V>) : V {
         switch m {
-          case (#red(#leaf, v, _)) { v };
-          case (#red(l, _, _)) { leftmost(l) };
-          case (#black(#leaf, v, _)) { v };
-          case (#black(l, _, _)) { leftmost(l) };
-          case (#leaf) { Runtime.trap "pure/Set.min() impossible" }
+          case (?(_, null, v, _)) { v };
+          case (?(_, l, _, _)) { leftmost(l) };
+          case (null) { Runtime.trap "pure/Set.min() impossible" }
         }
       };
       switch m {
-        case (#leaf) { null };
+        case (null) { null };
         case (_) { ?leftmost(m) }
       }
     };
 
     public func all<V>(m : Tree<V>, pred : V -> Bool) : Bool {
       switch m {
-        case (#red(l, v, r)) {
+        case (?(_, l, v, r)) {
           pred(v) and all(l, pred) and all(r, pred)
         };
-        case (#black(l, v, r)) {
-          pred(v) and all(l, pred) and all(r, pred)
-        };
-        case (#leaf) { true }
+        case (null) { true }
       }
     };
 
     public func any<V>(m : Tree<V>, pred : V -> Bool) : Bool {
       switch m {
-        case (#red(l, v, r)) {
+        case (?(_, l, v, r)) {
           pred(v) or any(l, pred) or any(r, pred)
         };
-        case (#black(l, v, r)) {
-          pred(v) or any(l, pred) or any(r, pred)
-        };
-        case (#leaf) { false }
+        case (null) { false }
       }
     };
 
     public func iterate<V>(m : Tree<V>, f : V -> ()) {
       switch m {
-        case (#leaf) {};
-        case (#black(l, v, r)) { iterate(l, f); f(v); iterate(r, f) };
-        case (#red(l, v, r)) { iterate(l, f); f(v); iterate(r, f) }
+        case (null) {};
+        case (?(_, l, v, r)) { iterate(l, f); f(v); iterate(r, f) }
       }
     };
 
@@ -1154,16 +1136,17 @@ module {
       func buildFromSortedHelper(l : Nat, r : Nat, depth : Nat) : Tree<V> {
         if (l + 1 == r) {
           if (depth == maxDepth) {
-            return #red(#leaf, buf.at(l), #leaf)
+            return ?(#red, null, buf.at(l), null)
           } else {
-            return #black(#leaf, buf.at(l), #leaf)
+            return ?(#black, null, buf.at(l), null)
           }
         };
         if (l >= r) {
-          return #leaf
+          return null
         };
         let m = (l + r) / 2;
-        return #black(
+        return ?(
+          #black,
           buildFromSortedHelper(l, m, depth + 1),
           buf.at(m),
           buildFromSortedHelper(m + 1, r, depth + 1)
@@ -1181,7 +1164,7 @@ module {
       public func next() : ?T {
         switch (trees) {
           case (null) { null };
-          case (?(#tr(#leaf), ts)) {
+          case (?(#tr(null), ts)) {
             trees := ts;
             next()
           };
@@ -1189,11 +1172,7 @@ module {
             trees := ts;
             ?x
           };
-          case (?(#tr(#black(l, x, r)), ts)) {
-            trees := setTraverser(l, x, r, ts);
-            next()
-          };
-          case (?(#tr(#red(l, x, r)), ts)) {
+          case (?(#tr(?(_, l, x, r)), ts)) {
             trees := setTraverser(l, x, r, ts);
             next()
           }
@@ -1222,13 +1201,8 @@ module {
       combine : (Accum, T) -> Accum
     ) : Accum {
       switch (tree) {
-        case (#leaf) { base };
-        case (#black(l, x, r)) {
-          let left = foldLeft(l, base, combine);
-          let middle = combine(left, x);
-          foldLeft(r, middle, combine)
-        };
-        case (#red(l, x, r)) {
+        case (null) { base };
+        case (?(_, l, x, r)) {
           let left = foldLeft(l, base, combine);
           let middle = combine(left, x);
           foldLeft(r, middle, combine)
@@ -1242,13 +1216,8 @@ module {
       combine : (T, Accum) -> Accum
     ) : Accum {
       switch (tree) {
-        case (#leaf) { base };
-        case (#black(l, x, r)) {
-          let right = foldRight(r, base, combine);
-          let middle = combine(x, right);
-          foldRight(l, middle, combine)
-        };
-        case (#red(l, x, r)) {
+        case (null) { base };
+        case (?(_, l, x, r)) {
           let right = foldRight(r, base, combine);
           let middle = combine(x, right);
           foldRight(l, middle, combine)
@@ -1258,7 +1227,7 @@ module {
 
     func redden<T>(t : Tree<T>) : Tree<T> {
       switch t {
-        case (#black(l, x, r)) { (#red(l, x, r)) };
+        case (?(#black, l, x, r)) { (?(#red, l, x, r)) };
         case _ {
           Runtime.trap "pure/Set.redden() impossible"
         }
@@ -1267,44 +1236,48 @@ module {
 
     func lbalance<T>(left : Tree<T>, x : T, right : Tree<T>) : Tree<T> {
       switch (left, right) {
-        case (#red(#red(l1, x1, r1), x2, r2), r) {
-          #red(
-            #black(l1, x1, r1),
+        case (?(#red, ?(#red, l1, x1, r1), x2, r2), r) {
+          ?(
+            #red,
+            ?(#black, l1, x1, r1),
             x2,
-            #black(r2, x, r)
+            ?(#black, r2, x, r)
           )
         };
-        case (#red(l1, x1, #red(l2, x2, r2)), r) {
-          #red(
-            #black(l1, x1, l2),
+        case (?(#red, l1, x1, ?(#red, l2, x2, r2)), r) {
+          ?(
+            #red,
+            ?(#black, l1, x1, l2),
             x2,
-            #black(r2, x, r)
+            ?(#black, r2, x, r)
           )
         };
         case _ {
-          #black(left, x, right)
+          ?(#black, left, x, right)
         }
       }
     };
 
     func rbalance<T>(left : Tree<T>, x : T, right : Tree<T>) : Tree<T> {
       switch (left, right) {
-        case (l, #red(l1, x1, #red(l2, x2, r2))) {
-          #red(
-            #black(l, x, l1),
+        case (l, ?(#red, l1, x1, ?(#red, l2, x2, r2))) {
+          ?(
+            #red,
+            ?(#black, l, x, l1),
             x1,
-            #black(l2, x2, r2)
+            ?(#black, l2, x2, r2)
           )
         };
-        case (l, #red(#red(l1, x1, r1), x2, r2)) {
-          #red(
-            #black(l, x, l1),
+        case (l, ?(#red, ?(#red, l1, x1, r1), x2, r2)) {
+          ?(
+            #red,
+            ?(#black, l, x, l1),
             x1,
-            #black(r1, x2, r2)
+            ?(#black, r1, x2, r2)
           )
         };
         case _ {
-          #black(left, x, right)
+          ?(#black, left, x, right)
         }
       }
     };
@@ -1318,43 +1291,34 @@ module {
     };
 
     func ins<T>(tree : Tree<T>, compare : (T, T) -> Order.Order, elem : T) : (Tree<T>, Bool) {
+      // The descent binds the color and inspects it only when a subtree was
+      // rebuilt, so finding the element present costs no color loads.
       switch tree {
-        case (#black(left, x, right)) {
+        case (?(c, left, x, right)) {
           switch (compare(elem, x)) {
             case (#less) {
               let (newLeft, created) = ins(left, compare, elem);
               if (not created) return (tree, false); // element present: subtree unchanged
-              (lbalance(newLeft, x, right), true)
+              switch c {
+                case (#black) { (lbalance(newLeft, x, right), true) };
+                case (#red) { (?(#red, newLeft, x, right), true) }
+              }
             };
             case (#greater) {
               let (newRight, created) = ins(right, compare, elem);
               if (not created) return (tree, false); // element present: subtree unchanged
-              (rbalance(left, x, newRight), true)
+              switch c {
+                case (#black) { (rbalance(left, x, newRight), true) };
+                case (#red) { (?(#red, left, x, newRight), true) }
+              }
             };
             case (#equal) {
               (tree, false)
             }
           }
         };
-        case (#red(left, x, right)) {
-          switch (compare(elem, x)) {
-            case (#less) {
-              let (newLeft, created) = ins(left, compare, elem);
-              if (not created) return (tree, false); // element present: subtree unchanged
-              (#red(newLeft, x, right), true)
-            };
-            case (#greater) {
-              let (newRight, created) = ins(right, compare, elem);
-              if (not created) return (tree, false); // element present: subtree unchanged
-              (#red(left, x, newRight), true)
-            };
-            case (#equal) {
-              (tree, false)
-            }
-          }
-        };
-        case (#leaf) {
-          (#red(#leaf, elem, #leaf), true)
+        case (null) {
+          (?(#red, null, elem, null), true)
         }
       }
     };
@@ -1367,8 +1331,8 @@ module {
       let (t, newNodeIsCreated) = ins(s.root, compare, elem);
       if (not newNodeIsCreated) return (s, false);
       let newRoot = switch t {
-        case (#red(left, x, right)) {
-          #black(left, x, right)
+        case (?(#red, left, x, right)) {
+          ?(#black, left, x, right)
         };
         case _ { t }
       };
@@ -1377,15 +1341,16 @@ module {
 
     func balLeft<T>(left : Tree<T>, x : T, right : Tree<T>) : Tree<T> {
       switch (left, right) {
-        case (#red(l1, x1, r1), r) {
-          #red(#black(l1, x1, r1), x, r)
+        case (?(#red, l1, x1, r1), r) {
+          ?(#red, ?(#black, l1, x1, r1), x, r)
         };
-        case (_, #black(l2, x2, r2)) {
-          rbalance(left, x, #red(l2, x2, r2))
+        case (_, ?(#black, l2, x2, r2)) {
+          rbalance(left, x, ?(#red, l2, x2, r2))
         };
-        case (_, #red(#black(l2, x2, r2), x3, r3)) {
-          #red(
-            #black(left, x, l2),
+        case (_, ?(#red, ?(#black, l2, x2, r2), x3, r3)) {
+          ?(
+            #red,
+            ?(#black, left, x, l2),
             x2,
             rbalance(r2, x3, redden r3)
           )
@@ -1396,17 +1361,18 @@ module {
 
     func balRight<T>(left : Tree<T>, x : T, right : Tree<T>) : Tree<T> {
       switch (left, right) {
-        case (l, #red(l1, x1, r1)) {
-          #red(l, x, #black(l1, x1, r1))
+        case (l, ?(#red, l1, x1, r1)) {
+          ?(#red, l, x, ?(#black, l1, x1, r1))
         };
-        case (#black(l1, x1, r1), r) {
-          lbalance(#red(l1, x1, r1), x, r)
+        case (?(#black, l1, x1, r1), r) {
+          lbalance(?(#red, l1, x1, r1), x, r)
         };
-        case (#red(l1, x1, #black(l2, x2, r2)), r3) {
-          #red(
+        case (?(#red, l1, x1, ?(#black, l2, x2, r2)), r3) {
+          ?(
+            #red,
             lbalance(redden l1, x1, l2),
             x2,
-            #black(r2, x, r3)
+            ?(#black, r2, x, r3)
           )
         };
         case _ { Runtime.trap "pure/Set.balRight() impossible" }
@@ -1415,45 +1381,47 @@ module {
 
     func append<T>(left : Tree<T>, right : Tree<T>) : Tree<T> {
       switch (left, right) {
-        case (#leaf, _) { right };
-        case (_, #leaf) { left };
+        case (null, _) { right };
+        case (_, null) { left };
         case (
-          #red(l1, x1, r1),
-          #red(l2, x2, r2)
+          ?(#red, l1, x1, r1),
+          ?(#red, l2, x2, r2)
         ) {
           switch (append(r1, l2)) {
-            case (#red(l3, x3, r3)) {
-              #red(
-                #red(l1, x1, l3),
+            case (?(#red, l3, x3, r3)) {
+              ?(
+                #red,
+                ?(#red, l1, x1, l3),
                 x3,
-                #red(r3, x2, r2)
+                ?(#red, r3, x2, r2)
               )
             };
             case r1l2 {
-              #red(l1, x1, #red(r1l2, x2, r2))
+              ?(#red, l1, x1, ?(#red, r1l2, x2, r2))
             }
           }
         };
-        case (t1, #red(l2, x2, r2)) {
-          #red(append(t1, l2), x2, r2)
+        case (t1, ?(#red, l2, x2, r2)) {
+          ?(#red, append(t1, l2), x2, r2)
         };
-        case (#red(l1, x1, r1), t2) {
-          #red(l1, x1, append(r1, t2))
+        case (?(#red, l1, x1, r1), t2) {
+          ?(#red, l1, x1, append(r1, t2))
         };
-        case (#black(l1, x1, r1), #black(l2, x2, r2)) {
+        case (?(#black, l1, x1, r1), ?(#black, l2, x2, r2)) {
           switch (append(r1, l2)) {
-            case (#red(l3, x3, r3)) {
-              #red(
-                #black(l1, x1, l3),
+            case (?(#red, l3, x3, r3)) {
+              ?(
+                #red,
+                ?(#black, l1, x1, l3),
                 x3,
-                #black(r3, x2, r2)
+                ?(#black, r3, x2, r2)
               )
             };
             case r1l2 {
               balLeft(
                 l1,
                 x1,
-                #black(r1l2, x2, r2)
+                ?(#black, r1l2, x2, r2)
               )
             }
           }
@@ -1469,8 +1437,8 @@ module {
       let (t, changed) = del(s.root, compare, x);
       if (not changed) return (s, false);
       let newRoot = switch t {
-        case (#red(left, x1, right)) {
-          #black(left, x1, right)
+        case (?(#red, left, x1, right)) {
+          ?(#black, left, x1, right)
         };
         case _ { t }
       };
@@ -1479,13 +1447,10 @@ module {
 
     func del<T>(tree : Tree<T>, compare : (T, T) -> Order.Order, x : T) : (Tree<T>, Bool) {
       switch tree {
-        case (#black(left, x1, right)) {
+        case (?(_, left, x1, right)) {
           delNode(tree, left, x1, right, compare, x)
         };
-        case (#red(left, x1, right)) {
-          delNode(tree, left, x1, right, compare, x)
-        };
-        case (#leaf) {
+        case (null) {
           (tree, false)
         }
       }
@@ -1497,11 +1462,11 @@ module {
           let (newLeft, changed) = del(left, compare, x);
           if (not changed) return (tree, false); // element absent: subtree unchanged
           switch left {
-            case (#black(_, _, _)) {
+            case (?(#black, _, _, _)) {
               (balLeft(newLeft, x1, right), true)
             };
             case _ {
-              (#red(newLeft, x1, right), true)
+              (?(#red, newLeft, x1, right), true)
             }
           }
         };
@@ -1509,11 +1474,11 @@ module {
           let (newRight, changed) = del(right, compare, x);
           if (not changed) return (tree, false); // element absent: subtree unchanged
           switch right {
-            case (#black(_, _, _)) {
+            case (?(#black, _, _, _)) {
               (balRight(left, x1, newRight), true)
             };
             case _ {
-              (#red(left, x1, newRight), true)
+              (?(#red, left, x1, newRight), true)
             }
           }
         };
@@ -1538,13 +1503,13 @@ module {
         leftBlacks
       };
       switch node {
-        case (#leaf) 0;
-        case (#red(left, x1, right)) {
+        case (null) 0;
+        case (?(#red, left, x1, right)) {
           assert (not isRed(left));
           assert (not isRed(right));
           checkNode(left, x1, right)
         };
-        case (#black(left, x1, right)) {
+        case (?(#black, left, x1, right)) {
           checkNode(left, x1, right) + 1
         }
       }
@@ -1552,18 +1517,15 @@ module {
 
     func isRed<T>(node : Tree<T>) : Bool {
       switch node {
-        case (#red(_, _, _)) true;
+        case (?(#red, _, _, _)) true;
         case _ false
       }
     };
 
     func checkElem<T>(node : Tree<T>, isValid : T -> Bool) {
       switch node {
-        case (#leaf) {};
-        case (#black(_, elem, _)) {
-          assert (isValid(elem))
-        };
-        case (#red(_, elem, _)) {
+        case (null) {};
+        case (?(_, _, elem, _)) {
           assert (isValid(elem))
         }
       }

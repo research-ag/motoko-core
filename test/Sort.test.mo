@@ -270,6 +270,17 @@ suite(
       }
     );
     test(
+      "isSorted calls compare with each element and the next one, in that order, everywhere",
+      func() {
+        // a compare that is not antisymmetric tells the argument order
+        // apart: compare(previous, next) == #less means sorted
+        func alwaysLess(_ : Nat, _ : Nat) : Order.Order = #less;
+        let keys = [1, 2, 3];
+        let results = [keys.isSorted(alwaysLess), keys.toVarArray<Nat>().isSorted(alwaysLess), List.fromArray<Nat>(keys).isSorted(alwaysLess)];
+        if (results != [true, true, true]) Runtime.trap("isSorted with an asymmetric compare: " # debug_show results)
+      }
+    );
+    test(
       "binarySearch finds each key or where it belongs, in Array, VarArray and List",
       func() {
         let random = Random(3);

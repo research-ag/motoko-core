@@ -1359,9 +1359,9 @@ module {
       var j = 0;
       while (j < sz) {
         switch (db[j]) {
-          case (?x) switch (compare(x, prev)) {
-            case (#greater or #equal) prev := x;
-            case (#less) return false
+          case (?x) switch (compare(prev, x)) {
+            case (#greater) return false;
+            case _ prev := x
           };
           case null return true
         };

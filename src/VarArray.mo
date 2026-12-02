@@ -95,7 +95,7 @@ module {
   /// assert array1.equal(array2, Nat.equal);
   /// ```
   ///
-  /// Runtime: O(size1 + size2)
+  /// Runtime: O(min(size1, size2))
   ///
   /// Space: O(1)
   ///
@@ -363,7 +363,7 @@ module {
   ///
   /// Runtime: O(size)
   ///
-  /// Space: O(1)
+  /// Space: O(size)
   public func reverse<T>(self : [var T]) : [var T] {
     let size = self.size();
     tabulate(size, func i = self[size - i - 1])
@@ -413,7 +413,7 @@ module {
   ///
   /// Runtime: O(size)
   ///
-  /// Space: O(size)
+  /// Space: O(1)
   ///
   /// *Runtime and space assumes that `f` runs in O(1) time and space.
   public func forEach<T>(self : [var T], f : T -> ()) {
@@ -462,7 +462,7 @@ module {
   ///
   /// Runtime: O(size)
   ///
-  /// Space: O(size)
+  /// Space: O(1)
   ///
   /// *Runtime and space assumes that `f` runs in O(1) time and space.
   public func mapInPlace<T>(self : [var T], f : T -> T) {
@@ -847,7 +847,7 @@ module {
   ///
   /// Runtime: O(size)
   ///
-  /// Space: O(1)
+  /// Space: O(size)
   /// @deprecated Use `Array.toVarArray` instead.
   public func fromArray<T>(array : [T]) : [var T] = Prim.Array_tabulateVar(array.size(), func i = array[i]);
 
@@ -1269,7 +1269,7 @@ module {
   ///
   /// Runtime: O(size)
   ///
-  /// Space: O(1)
+  /// Space: O(size)
   public func toArray<T>(self : [var T]) : [T] = Prim.Array_tabulate(self.size(), func i = self[i]);
 
   /// Creates a `Blob` from a mutable array of bytes (`[var Nat8]`), by copying each element.

@@ -64,7 +64,7 @@ module {
   ///
   /// Runtime: O(size)
   ///
-  /// Space: O(1)
+  /// Space: O(size)
   /// @deprecated Use `VarArray.toArray` instead.
   public func fromVarArray<T>(varArray : [var T]) : [T] = Prim.Array_tabulate(varArray.size(), func i = varArray[i]);
 
@@ -82,7 +82,7 @@ module {
   ///
   /// Runtime: O(size)
   ///
-  /// Space: O(1)
+  /// Space: O(size)
   public func toVarArray<T>(self : [T]) : [var T] {
     let size = self.size();
     if (size == 0) {
@@ -123,7 +123,7 @@ module {
   /// assert array1.equal(array2, equal);
   /// ```
   ///
-  /// Runtime: O(size1 + size2)
+  /// Runtime: O(min(size1, size2))
   ///
   /// Space: O(1)
   ///
@@ -245,7 +245,7 @@ module {
   ///
   /// Runtime: O(size)
   ///
-  /// Space: O(1)
+  /// Space: O(size)
   public func reverse<T>(self : [T]) : [T] {
     let size = self.size();
     Prim.Array_tabulate(size, func i = self[size - i - 1])
@@ -265,7 +265,7 @@ module {
   ///
   /// Runtime: O(size)
   ///
-  /// Space: O(size)
+  /// Space: O(1)
   ///
   /// *Runtime and space assumes that `f` runs in O(1) time and space.
   public func forEach<T>(self : [T], f : T -> ()) {

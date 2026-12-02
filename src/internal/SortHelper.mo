@@ -1,3 +1,8 @@
+// Insertion sorts for 1 to 8 elements, unrolled by hand into one case per
+// length, for VarArray.sortInPlace (small arrays and the leaves of its merge
+// sort). test/Sort.test.mo checks every case on every permutation and every
+// array of keys 0 to 2 up to 8 elements: run it after any change here.
+
 import Runtime "../Runtime";
 import Order "../Order";
 import Prim "mo:⛔";

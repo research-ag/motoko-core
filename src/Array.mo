@@ -812,7 +812,8 @@ module {
   /// Space: O(1)
   public func indexOf<T>(self : [T], equal : (implicit : (T, T) -> Bool), element : T) : ?Nat = nextIndexOf(self, equal, element, 0);
 
-  /// Returns the index of the next occurence of `element` in the `array` starting from the `from` index (inclusive).
+  /// Returns the index of the first occurrence of `element` in the `array` at or after index
+  /// `fromInclusive`, or `null` if there is none.
   ///
   /// ```motoko include=import
   /// import Char "mo:core/Char";
@@ -856,12 +857,11 @@ module {
   /// Space: O(1)
   public func lastIndexOf<T>(self : [T], equal : (implicit : (T, T) -> Bool), element : T) : ?Nat = prevIndexOf(self, equal, element, self.size());
 
-  /// Returns the index of the previous occurence of `element` in the `array` starting from the `from` index (exclusive).
+  /// Returns the index of the last occurrence of `element` in the `array` before index
+  /// `fromExclusive`, or `null` if there is none.
   ///
-  /// Negative indices are relative to the end of the array. For example, `-1` corresponds to the last element in the array.
-  ///
-  /// If the indices are out of bounds, they are clamped to the array bounds.
-  /// If the first index is greater than the second, the function returns an empty iterator.
+  /// Traps if `fromExclusive` is greater than the size of the array. `fromExclusive` equal to
+  /// the size searches the whole array.
   ///
   /// ```motoko include=import
   /// import Char "mo:core/Char";
@@ -872,8 +872,9 @@ module {
   /// assert array.prevIndexOf('e', 4) == null;
   /// ```
   ///
-  /// Runtime: O(array.size());
-  /// Space: O(1);
+  /// Runtime: O(array.size())
+  ///
+  /// Space: O(1)
   public func prevIndexOf<T>(self : [T], equal : (implicit : (T, T) -> Bool), element : T, fromExclusive : Nat) : ?Nat {
     var i = fromExclusive;
     while (i > 0) {

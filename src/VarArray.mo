@@ -219,9 +219,11 @@ module {
   /// array.sortInPlace();
   /// assert array.equal([var 2, 4, 6], Nat.equal);
   /// ```
-  /// Runtime: O(size * log(size))
+  /// Runtime: O(size * log(size)). An array that is already sorted, or in strictly descending
+  /// order, takes O(size). One that is sorted except for its last `k` elements, `k <= size / 2`,
+  /// as after adding elements to a sorted array, takes O(size + k * log(k)).
   ///
-  /// Space: O(size)
+  /// Space: O(size), or O(k) for an array that is sorted except for its last `k` elements.
   /// *Runtime and space assumes that `compare` runs in O(1) time and space.
   public func sortInPlace<T>(self : [var T], compare : (implicit : (T, T) -> Order.Order)) : () {
     let size = Prim.natToNat32(self.size());
@@ -230,11 +232,104 @@ module {
       InsertionSort.insertionSortSmall(self, self, compare, 0 : Nat32, size);
       return
     };
+
+    // An input that is a single run takes one pass: a non-decreasing one is
+    // already sorted, and a strictly decreasing one only needs reversing
+    // (strictly, so that no equal elements change order). On other input
+    // the scan usually stops after a few comparisons.
+    let last = size -% 1;
+    var k : Nat32 = 0;
+    if (isLess(compare(self[1], self[0]))) {
+      while (k < last and isLess(compare(self[nat(k +% 1)], self[nat(k)]))) k +%= 1;
+      if (k == last) {
+        var i : Nat32 = 0;
+        var j = last;
+        while (i < j) {
+          let t = self[nat(i)];
+          self[nat(i)] := self[nat(j)];
+          self[nat(j)] := t;
+          i +%= 1;
+          j -%= 1
+        };
+        return
+      };
+      k := 0 // the prefix below must be non-decreasing
+    } else {
+      while (k < last and not isLess(compare(self[nat(k +% 1)], self[nat(k)]))) k +%= 1;
+      if (k == last) return
+    };
+
+    // A sorted prefix of at least half the array, typically a sorted array
+    // after some additions: sort only the rest and merge it in, with a
+    // buffer the size of the rest.
+    let prefix = k +% 1;
+    if (prefix >= size -% size / 2) {
+      let rest = size -% prefix;
+      let buffer = repeat(self[0], nat(rest));
+      if (rest <= 8) {
+        InsertionSort.insertionSortSmall(self, self, compare, prefix, rest)
+      } else {
+        mergeSortRec(self, buffer, compare, prefix, size, true, 0 : Nat32)
+      };
+      mergeTail(self, buffer, compare, prefix, size);
+      return
+    };
+
     let buffer = repeat(self[0], nat(size / 2));
     mergeSortRec(self, buffer, compare, 0 : Nat32, size, true, 0 : Nat32)
   };
 
-  // input data is alwways in array
+  // A switch, not `order == #less`: comparing with the literal `#less`
+  // allocates it every time.
+  func isLess(order : Order.Order) : Bool = switch order {
+    case (#less) true;
+    case _ false
+  };
+
+  // Merges the sorted runs array[0, mid) and array[mid, to) in place, where
+  // to - mid <= buffer.size(): moves the second run to the buffer and merges
+  // from the back. On ties the element of the second run goes last, so the
+  // merge is stable.
+  func mergeTail<T>(array : [var T], buffer : [var T], compare : (T, T) -> Order.Order, mid : Nat32, to : Nat32) {
+    let len = to -% mid;
+    // already in order
+    if (not isLess(compare(array[nat(mid)], array[nat(mid -% 1)]))) return;
+    var j : Nat32 = 0;
+    while (j < len) {
+      buffer[nat(j)] := array[nat(mid +% j)];
+      j +%= 1
+    };
+    var i = mid; // array[0, i) is not merged yet
+    var pos = to;
+    var iElem = array[nat(i -% 1)];
+    var jElem = buffer[nat(j -% 1)];
+    label L loop {
+      pos -%= 1;
+      switch (compare(jElem, iElem)) {
+        case (#less) {
+          array[nat(pos)] := iElem;
+          i -%= 1;
+          if (i == 0) {
+            // the rest of the buffer goes to the front
+            while (j > 0) {
+              j -%= 1;
+              array[nat(j)] := buffer[nat(j)]
+            };
+            break L
+          };
+          iElem := array[nat(i -% 1)]
+        };
+        case (_) {
+          array[nat(pos)] := jElem;
+          j -%= 1;
+          if (j == 0) break L;
+          jElem := buffer[nat(j -% 1)]
+        }
+      }
+    }
+  };
+
+  // input data is always in array
   // even: write output data to array in place
   // odd: write output data to buffer at offset
   // offset is only used when odd
@@ -285,6 +380,7 @@ module {
 
     var iElem = buffer[nat(i)];
     var jElem = array[nat(j)];
+
     label L loop {
       switch (compare(jElem, iElem)) {
         case (#less) {
@@ -323,6 +419,7 @@ module {
 
     var iElem = array[nat(i)];
     var jElem = buffer[nat(j)];
+
     label L loop {
       switch (compare(jElem, iElem)) {
         case (#less) {

@@ -9,11 +9,21 @@ import InsertionSort "SortHelper";
 module {
   let nat = Prim.nat32ToNat;
 
+  // Up to this size the sorts do not scan for a run at the start. On a
+  // random array the scan stops after 2 or 3 comparisons that the sort then
+  // makes again, and on a small array that is a large share of the cost.
+  let noScanSize : Nat32 = 16;
+
   public func sortInPlace<T>(array : [var T], compare : (T, T) -> Order.Order) {
     let size = Prim.natToNat32(array.size());
     if (size <= 1) return;
     if (size <= 8) {
       InsertionSort.insertionSortSmall(array, array, compare, 0 : Nat32, size);
+      return
+    };
+    if (size <= noScanSize) {
+      let buffer = Prim.Array_init(nat(size / 2), array[0]);
+      mergeSortRec(array, buffer, compare, 0 : Nat32, size, true, 0 : Nat32);
       return
     };
 
@@ -43,9 +53,9 @@ module {
     sortAfterRun(array, compare, k +% 1)
   };
 
-  // Sorts an immutable array into a new one. Up to 8 elements, it is copied
-  // and sorted by the unrolled insertion sort, with no scan: there the scan
-  // costs more than it saves. A larger array that is a single run needs no
+  // Sorts an immutable array into a new one. Up to noScanSize elements, it
+  // is copied and sorted with no scan: there the scan costs more than it
+  // saves. A larger array that is a single run needs no
   // mutable copy: a sorted one is returned as it is, which is safe because
   // it is immutable, and a strictly descending one is reversed by
   // Array_tabulate. Any other is copied, with a descending run at the start
@@ -54,14 +64,19 @@ module {
   public func sortArray<T>(array : [T], compare : (T, T) -> Order.Order) : [T] {
     let size = Prim.natToNat32(array.size());
     if (size <= 1) return array;
-    if (size <= 8) {
+    if (size <= noScanSize) {
       let dest = Prim.Array_init(nat(size), array[0]);
       var i : Nat32 = 0;
       while (i < size) {
         dest[nat(i)] := array[nat(i)];
         i +%= 1
       };
-      InsertionSort.insertionSortSmall(dest, dest, compare, 0 : Nat32, size);
+      if (size <= 8) {
+        InsertionSort.insertionSortSmall(dest, dest, compare, 0 : Nat32, size)
+      } else {
+        let buffer = Prim.Array_init(nat(size / 2), array[0]);
+        mergeSortRec(dest, buffer, compare, 0 : Nat32, size, true, 0 : Nat32)
+      };
       return Prim.Array_tabulate(nat(size), func i = dest[i])
     };
     let last = size -% 1;
@@ -90,7 +105,7 @@ module {
     Prim.Array_tabulate(nat(size), func i = dest[i])
   };
 
-  // Sorts an array of more than 8 elements whose first `prefix` elements,
+  // Sorts an array of more than noScanSize elements whose first `prefix` elements,
   // not all of them, are known to be in order.
   func sortAfterRun<T>(self : [var T], compare : (T, T) -> Order.Order, prefix : Nat32) {
     let size = Prim.natToNat32(self.size());

@@ -17,13 +17,12 @@ import Array "../src/Array";
 import Iter "../src/Iter";
 import List "../src/List";
 import Nat "../src/Nat";
-import Nat32 "../src/Nat32";
+import Nat64 "../src/Nat64";
 import Order "../src/Order";
 import Runtime "../src/Runtime";
 import VarArray "../src/VarArray";
 import SortHelper "../src/internal/SortHelper";
 import { test; suite } "mo:test";
-import Nat64 "../src/Nat64";
 
 type E = (Nat, Nat);
 

@@ -2,9 +2,11 @@
 //
 // sortInPlace sorts a mutable array in place, and sortArray an immutable
 // array into a new one. sortInto sorts into a new mutable array from any
-// source that can be read by index, without copying the source first. Both scan the run at
-// the start first, and the leaves of the merge sort, unrolled insertion sorts
-// in SortHelper.mo, read through an accessor `get`, each element once.
+// source that can be read by index, without copying the source first. From
+// noScanSize + 1 elements on, all three scan the run at the start first. The
+// leaves of the merge sort are the unrolled insertion sorts in SortHelper.mo;
+// those that move elements read the source through an accessor `get`, each
+// element once.
 
 import Order "../Order";
 import Prim "mo:⛔";
@@ -17,6 +19,11 @@ module {
   // random array the scan stops after 2 or 3 comparisons that the sort then
   // makes again, and on a small array that is a large share of the cost.
   let noScanSize : Nat32 = 16;
+
+  // Whether a sorted run of `prefix` elements at the start of `size` is kept:
+  // the rest is sorted and merged with it. A shorter run is sorted again
+  // with everything else.
+  func keepsPrefix(size : Nat32, prefix : Nat32) : Bool = prefix > 8 and prefix >= size / 8;
 
   public func sortInPlace<T>(array : [var T], compare : (T, T) -> Order.Order) {
     let size = Prim.natToNat32(array.size());
@@ -40,14 +47,17 @@ module {
     var k : Nat32 = 0;
     if (isLess(compare(array[1], array[0]))) {
       while (k < last and isLess(compare(array[nat(k +% 1)], array[nat(k)]))) k +%= 1;
-      var i : Nat32 = 0;
-      var j = k;
-      while (i < j) {
-        let t = array[nat(i)];
-        array[nat(i)] := array[nat(j)];
-        array[nat(j)] := t;
-        i +%= 1;
-        j -%= 1
+      // a run that is not kept is sorted again with the rest: no reversal
+      if (k == last or keepsPrefix(size, k +% 1)) {
+        var i : Nat32 = 0;
+        var j = k;
+        while (i < j) {
+          let t = array[nat(i)];
+          array[nat(i)] := array[nat(j)];
+          array[nat(j)] := t;
+          i +%= 1;
+          j -%= 1
+        }
       };
       if (k == last) return
     } else {
@@ -90,18 +100,21 @@ module {
       while (k < last and not isLess(compare(array[nat(k +% 1)], array[nat(k)]))) k +%= 1;
       if (k == last) return array
     };
-    // copy only the run, in order; the sort reads the rest from the source
+    // copy only the run, in order, and only if it is kept; the sort reads the
+    // rest from the source
     let dest = Prim.Array_init(nat(size), array[0]);
     var i : Nat32 = 0;
-    if (descending) {
-      while (i <= k) {
-        dest[nat(i)] := array[nat(k -% i)];
-        i +%= 1
-      }
-    } else {
-      while (i <= k) {
-        dest[nat(i)] := array[nat(i)];
-        i +%= 1
+    if (keepsPrefix(size, k +% 1)) {
+      if (descending) {
+        while (i <= k) {
+          dest[nat(i)] := array[nat(k -% i)];
+          i +%= 1
+        }
+      } else {
+        while (i <= k) {
+          dest[nat(i)] := array[nat(i)];
+          i +%= 1
+        }
       }
     };
     sortIntoAfterRun(dest, func i = array[nat(i)], compare, size, k +% 1);
@@ -119,7 +132,7 @@ module {
     // array after some additions: sort only the rest and merge the two. The
     // merge copies the shorter of the two into the buffer, so the buffer is
     // never larger than half the array, as for the full sort below.
-    if (prefix > 8 and prefix >= size / 8) {
+    if (keepsPrefix(size, prefix)) {
       let rest = size -% prefix;
       // sorting the rest needs rest / 2, the merge the shorter run
       let buffer = Prim.Array_init(nat(if (prefix >= rest) rest else if (prefix > rest / 2) prefix else rest / 2), array[0]);
@@ -169,7 +182,8 @@ module {
       dest[nat(k)] := next;
       current := next
     };
-    if (descending) {
+    // a run that is not kept is overwritten by the full sort: no reversal
+    if (descending and (k == last or keepsPrefix(size, k +% 1))) {
       var i : Nat32 = 0;
       var j = k;
       while (i < j) {
@@ -186,13 +200,13 @@ module {
   };
 
   // Sorts the `size` elements that `get` returns into dest, of more than
-  // noScanSize elements, whose first `prefix` elements, not all of them,
-  // already hold the run at the start of the source in order.
+  // noScanSize elements. The first `prefix` elements of the source, not all
+  // of them, are a run; if keepsPrefix, dest already holds it in order.
   func sortIntoAfterRun<T>(dest : [var T], get : Nat32 -> T, compare : (T, T) -> Order.Order, size : Nat32, prefix : Nat32) {
     let first = dest[0];
     // A sorted prefix of at least an eighth: sort only the rest into dest
     // and merge the two, as in sortInPlace.
-    if (prefix > 8 and prefix >= size / 8) {
+    if (keepsPrefix(size, prefix)) {
       let rest = size -% prefix;
       let buffer = Prim.Array_init(nat(if (prefix >= rest) rest else if (prefix > rest / 2) prefix else rest / 2), first);
       if (rest <= 8) {
@@ -204,8 +218,8 @@ module {
       return
     };
 
-    // the leaves overwrite the copied prefix; a descending run read from
-    // the source has no equal elements, so the sort stays stable
+    // the leaves overwrite dest, the copied run included; a descending run
+    // read from the source has no equal elements, so the sort stays stable
     let buffer = Prim.Array_init(nat(size / 2), first);
     mergeSortRec(dest, buffer, compare, get, false, 0 : Nat32, size, true, 0 : Nat32)
   };

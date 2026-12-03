@@ -190,7 +190,8 @@ module {
   };
 
   /// Creates a new sorted copy of the mutable array according to `compare`.
-  /// Sort is deterministic and stable.
+  /// Sort is deterministic and stable. The sort reads `self` while it runs, so
+  /// `compare` must not modify `self`.
   ///
   /// ```motoko include=import
   /// import Nat "mo:core/Nat";

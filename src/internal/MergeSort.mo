@@ -9,11 +9,11 @@ import InsertionSort "SortHelper";
 module {
   let nat = Prim.nat32ToNat;
 
-  public func sortInPlace<T>(self : [var T], compare : (T, T) -> Order.Order) {
-    let size = Prim.natToNat32(self.size());
+  public func sortInPlace<T>(array : [var T], compare : (T, T) -> Order.Order) {
+    let size = Prim.natToNat32(array.size());
     if (size <= 1) return;
     if (size <= 8) {
-      InsertionSort.insertionSortSmall(self, self, compare, 0 : Nat32, size);
+      InsertionSort.insertionSortSmall(array, array, compare, 0 : Nat32, size);
       return
     };
 
@@ -24,23 +24,23 @@ module {
     // after a few comparisons.
     let last = size -% 1;
     var k : Nat32 = 0;
-    if (isLess(compare(self[1], self[0]))) {
-      while (k < last and isLess(compare(self[nat(k +% 1)], self[nat(k)]))) k +%= 1;
+    if (isLess(compare(array[1], array[0]))) {
+      while (k < last and isLess(compare(array[nat(k +% 1)], array[nat(k)]))) k +%= 1;
       var i : Nat32 = 0;
       var j = k;
       while (i < j) {
-        let t = self[nat(i)];
-        self[nat(i)] := self[nat(j)];
-        self[nat(j)] := t;
+        let t = array[nat(i)];
+        array[nat(i)] := array[nat(j)];
+        array[nat(j)] := t;
         i +%= 1;
         j -%= 1
       };
       if (k == last) return
     } else {
-      while (k < last and not isLess(compare(self[nat(k +% 1)], self[nat(k)]))) k +%= 1;
+      while (k < last and not isLess(compare(array[nat(k +% 1)], array[nat(k)]))) k +%= 1;
       if (k == last) return
     };
-    sortAfterRun(self, compare, k +% 1)
+    sortAfterRun(array, compare, k +% 1)
   };
 
   // Sorts an immutable array into a new one. Up to 8 elements, it is copied

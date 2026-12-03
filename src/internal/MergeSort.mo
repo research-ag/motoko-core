@@ -43,15 +43,27 @@ module {
     sortAfterRun(self, compare, k +% 1)
   };
 
-  // Sorts an immutable array into a new one. An array that is a single run
-  // needs no mutable copy: a sorted one is returned as it is, which is safe
-  // because it is immutable, and a strictly descending one is reversed by
+  // Sorts an immutable array into a new one. Up to 8 elements, it is copied
+  // and sorted by the unrolled insertion sort, with no scan: there the scan
+  // costs more than it saves. A larger array that is a single run needs no
+  // mutable copy: a sorted one is returned as it is, which is safe because
+  // it is immutable, and a strictly descending one is reversed by
   // Array_tabulate. Any other is copied, with a descending run at the start
   // reversed on the way, and sorted by sortAfterRun, which knows the run and
   // does not scan it again.
   public func sortArray<T>(array : [T], compare : (T, T) -> Order.Order) : [T] {
     let size = Prim.natToNat32(array.size());
     if (size <= 1) return array;
+    if (size <= 8) {
+      let dest = Prim.Array_init(nat(size), array[0]);
+      var i : Nat32 = 0;
+      while (i < size) {
+        dest[nat(i)] := array[nat(i)];
+        i +%= 1
+      };
+      InsertionSort.insertionSortSmall(dest, dest, compare, 0 : Nat32, size);
+      return Prim.Array_tabulate(nat(size), func i = dest[i])
+    };
     let last = size -% 1;
     var k : Nat32 = 0;
     let descending = isLess(compare(array[1], array[0]));
@@ -74,11 +86,7 @@ module {
       dest[nat(i)] := array[nat(i)];
       i +%= 1
     };
-    if (size <= 8) {
-      InsertionSort.insertionSortSmall(dest, dest, compare, 0 : Nat32, size)
-    } else {
-      sortAfterRun(dest, compare, k +% 1)
-    };
+    sortAfterRun(dest, compare, k +% 1);
     Prim.Array_tabulate(nat(size), func i = dest[i])
   };
 

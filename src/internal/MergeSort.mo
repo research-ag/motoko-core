@@ -1,6 +1,8 @@
 // The stable merge sort behind every function that sorts: sortInPlace sorts
-// a mutable array in place. It scans the run at the start first; the leaves
-// of the merge sort are the unrolled insertion sorts in SortHelper.mo.
+// the first `size` elements of a mutable array in place, and sortArray an
+// immutable array into a new one. From noScanSize + 1 elements on, they scan
+// the run at the start first; the leaves of the merge sort are the unrolled
+// insertion sorts in SortHelper.mo.
 
 import Order "../Order";
 import Prim "mo:⛔";
@@ -14,8 +16,13 @@ module {
   // makes again, and on a small array that is a large share of the cost.
   let noScanSize : Nat32 = 16;
 
-  public func sortInPlace<T>(array : [var T], compare : (T, T) -> Order.Order) {
-    let size = Prim.natToNat32(array.size());
+  // Whether a sorted run of `prefix` elements at the start of `size` is kept:
+  // the rest is sorted and merged with it. A shorter run is sorted again
+  // with everything else.
+  func keepsPrefix(size : Nat32, prefix : Nat32) : Bool = prefix > 8 and prefix >= size / 8;
+
+  // Sorts array[0, size) in place and leaves the rest of the array as it is.
+  public func sortInPlace<T>(array : [var T], size : Nat32, compare : (T, T) -> Order.Order) {
     if (size <= 1) return;
     if (size <= 8) {
       InsertionSort.insertionSortSmall(array, array, compare, 0 : Nat32, size);
@@ -37,21 +44,24 @@ module {
     var k : Nat32 = 1;
     if (isLess(compare(array[1], array[0]))) {
       while (k < last and isLess(compare(array[nat(k +% 1)], array[nat(k)]))) k +%= 1;
-      var i : Nat32 = 0;
-      var j = k;
-      while (i < j) {
-        let t = array[nat(i)];
-        array[nat(i)] := array[nat(j)];
-        array[nat(j)] := t;
-        i +%= 1;
-        j -%= 1
+      // a run that is not kept is sorted again with the rest: no reversal
+      if (k == last or keepsPrefix(size, k +% 1)) {
+        var i : Nat32 = 0;
+        var j = k;
+        while (i < j) {
+          let t = array[nat(i)];
+          array[nat(i)] := array[nat(j)];
+          array[nat(j)] := t;
+          i +%= 1;
+          j -%= 1
+        }
       };
       if (k == last) return
     } else {
       while (k < last and not isLess(compare(array[nat(k +% 1)], array[nat(k)]))) k +%= 1;
       if (k == last) return
     };
-    sortAfterRun(array, compare, k +% 1)
+    sortAfterRun(array, size, compare, k +% 1)
   };
 
   // Sorts an immutable array into a new one. Up to noScanSize elements, it
@@ -59,9 +69,10 @@ module {
   // saves. A larger array that is a single run needs no
   // mutable copy: a sorted one is returned as it is, which is safe because
   // it is immutable, and a strictly descending one is reversed by
-  // Array_tabulate. Any other is copied, with a descending run at the start
-  // reversed on the way, and sorted by sortAfterRun, which knows the run and
-  // does not scan it again.
+  // Array_tabulate. Any other is copied and sorted by sortAfterRun, which
+  // knows the run and does not scan it again. A descending run that is kept
+  // (keepsPrefix) is reversed on the way; one that is not kept is copied as
+  // it is, since the full sort sorts it again with the rest.
   public func sortArray<T>(array : [T], compare : (T, T) -> Order.Order) : [T] {
     let size = Prim.natToNat32(array.size());
     if (size <= 1) return array;
@@ -93,7 +104,7 @@ module {
     };
     let dest = Prim.Array_init(nat(size), array[0]);
     var i : Nat32 = 0;
-    if (descending) {
+    if (descending and keepsPrefix(size, k +% 1)) {
       while (i <= k) {
         dest[nat(i)] := array[nat(k -% i)];
         i +%= 1
@@ -103,20 +114,21 @@ module {
       dest[nat(i)] := array[nat(i)];
       i +%= 1
     };
-    sortAfterRun(dest, compare, k +% 1);
+    sortAfterRun(dest, size, compare, k +% 1);
     Prim.Array_tabulate(nat(size), func i = dest[i])
   };
 
-  // Sorts an array of more than noScanSize elements whose first `prefix` elements,
-  // not all of them, are known to be in order.
-  func sortAfterRun<T>(array : [var T], compare : (T, T) -> Order.Order, prefix : Nat32) {
-    let size = Prim.natToNat32(array.size());
+  // Sorts array[0, size), of more than noScanSize elements, whose first
+  // `prefix` elements, not all of them, are a run. If keepsPrefix, the run is
+  // in order; otherwise it may be strictly descending, and the full sort
+  // sorts it again with the rest.
+  func sortAfterRun<T>(array : [var T], size : Nat32, compare : (T, T) -> Order.Order, prefix : Nat32) {
 
     // A sorted prefix of at least an eighth of the array, typically a sorted
     // array after some additions: sort only the rest and merge the two. The
     // merge copies the shorter of the two into the buffer, so the buffer is
     // never larger than half the array, as for the full sort below.
-    if (prefix > 8 and prefix >= size / 8) {
+    if (keepsPrefix(size, prefix)) {
       let rest = size -% prefix;
       // sorting the rest needs rest / 2, the merge the shorter run
       let buffer = Prim.Array_init(nat(if (prefix >= rest) rest else if (prefix > rest / 2) prefix else rest / 2), array[0]);

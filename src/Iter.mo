@@ -30,6 +30,7 @@
 /// - combined using `concat`.
 
 import Prim "mo:prim";
+import MergeSort "internal/MergeSort";
 
 import Array "Array";
 import Order "Order";
@@ -814,8 +815,10 @@ module {
   /// *Runtime and space assumes that `compare` runs in O(1) time and space.
   public func sort<T>(self : Iter<T>, compare : (implicit : (T, T) -> Order.Order)) : Iter<T> {
     // Collects the elements into a mutable array that doubles its capacity,
-    // then sorts a copy of the exact size: fewer instructions and less memory
-    // than toVarArray, which links a node per element and then copies twice.
+    // then sorts the collected elements in place, in that array: fewer
+    // instructions and less memory than toVarArray, which links a node per
+    // element and then copies twice. The iterator keeps the whole array,
+    // which may be up to twice as large as the number of elements.
     let ?firstValue = self.next() else return empty();
     var buffer = Prim.Array_init(16, firstValue);
     var count = 1;
@@ -832,17 +835,21 @@ module {
       buffer[count] := value;
       count += 1
     };
-    let array = if (count == buffer.size()) buffer else {
-      let exact = Prim.Array_init(count, firstValue);
-      var i = 0;
-      while (i < count) {
-        exact[i] := buffer[i];
-        i += 1
-      };
-      exact
-    };
-    array.sortInPlace(compare);
-    array.values()
+    MergeSort.sortInPlace(buffer, Prim.natToNat32(count), compare);
+    if (count == buffer.size()) buffer.values() else prefixValues(buffer, count)
+  };
+
+  // The first `size` elements of `array`.
+  func prefixValues<T>(array : [var T], size : Nat) : Iter<T> {
+    var i = 0;
+    object {
+      public func next() : ?T {
+        if (i == size) return null;
+        let value = array[i];
+        i += 1;
+        ?value
+      }
+    }
   };
 
   /// Creates an iterator that produces a given item a specified number of times.

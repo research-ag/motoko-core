@@ -18,7 +18,7 @@ import Order "Order";
 import Result "Result";
 import Option "Option";
 import Prim "mo:⛔";
-import InsertionSort "internal/SortHelper";
+import MergeSort "internal/MergeSort";
 
 module {
   let nat = Prim.nat32ToNat;
@@ -219,135 +219,15 @@ module {
   /// array.sortInPlace();
   /// assert array.equal([var 2, 4, 6], Nat.equal);
   /// ```
-  /// Runtime: O(size * log(size))
+  /// Runtime: O(size * log(size)). An array that is already sorted, or in strictly descending
+  /// order, takes O(size). One that starts with a sorted or strictly descending run of at least
+  /// `size / 8` elements, followed by `k` other elements, as after adding elements to a sorted
+  /// array, takes O(size + k * log(k)).
   ///
-  /// Space: O(size)
+  /// Space: O(size), or O(k) when that run is at least half the array.
   /// *Runtime and space assumes that `compare` runs in O(1) time and space.
   public func sortInPlace<T>(self : [var T], compare : (implicit : (T, T) -> Order.Order)) : () {
-    let size = Prim.natToNat32(self.size());
-    if (size <= 1) return;
-    if (size <= 8) {
-      InsertionSort.insertionSortSmall(self, self, compare, 0 : Nat32, size);
-      return
-    };
-    let buffer = repeat(self[0], nat(size / 2));
-    mergeSortRec(self, buffer, compare, 0 : Nat32, size, true, 0 : Nat32)
-  };
-
-  // input data is alwways in array
-  // even: write output data to array in place
-  // odd: write output data to buffer at offset
-  // offset is only used when odd
-  func mergeSortRec<T>(
-    array : [var T],
-    buffer : [var T],
-    compare : (T, T) -> Order.Order,
-    from : Nat32,
-    to : Nat32,
-    even : Bool,
-    offset : Nat32
-  ) {
-    debug assert from < to;
-    let size = to -% from;
-    debug assert size >= 4;
-
-    if (size <= 8) {
-      if (even) {
-        InsertionSort.insertionSortSmall(array, array, compare, from, size); // sorts array in place
-      } else {
-        InsertionSort.insertionSortSmallMove(array, buffer, compare, from, size, offset); // sorts to buffer at offset
-      };
-      return
-    };
-
-    let len1 = size / 2;
-    let mid = from +% len1;
-    if (even) {
-      // merge to array in place
-      mergeSortRec(array, buffer, compare, mid, to, true, 0 : Nat32); // sort upper half to array in place
-      mergeSortRec(array, buffer, compare, from, mid, false, 0 : Nat32); // sort lower half to beginning of buffer
-      merge1(array, buffer, compare, from, mid, to); // merge to array in place
-    } else {
-      // merge to buffer at offset
-      mergeSortRec(array, buffer, compare, from, mid, true, 0 : Nat32); // lower half to array in place
-      mergeSortRec(array, buffer, compare, mid, to, false, offset +% len1); // sort upper half to buffer starting shifted offset
-      merge2(array, buffer, compare, from, mid, size, offset); // merge to buffer at offset
-    }
-  };
-
-  func merge1<T>(array : [var T], buffer : [var T], compare : (T, T) -> Order.Order, from : Nat32, mid : Nat32, to : Nat32) {
-    debug assert from < mid;
-    debug assert mid < to;
-    let len = mid -% from;
-    var pos = from;
-    var i = 0 : Nat32;
-    var j = mid;
-
-    var iElem = buffer[nat(i)];
-    var jElem = array[nat(j)];
-    label L loop {
-      switch (compare(jElem, iElem)) {
-        case (#less) {
-          array[nat(pos)] := jElem;
-          j +%= 1;
-          pos +%= 1;
-          if (j == to) {
-            while (i < len) {
-              array[nat(pos)] := buffer[nat(i)];
-              i +%= 1;
-              pos +%= 1
-            };
-            break L
-          };
-          jElem := array[nat(j)]
-        };
-        case (_) {
-          array[nat(pos)] := iElem;
-          i +%= 1;
-          pos +%= 1;
-          if (i == len) break L;
-          iElem := buffer[nat(i)]
-        }
-      }
-    }
-  };
-
-  func merge2<T>(array : [var T], buffer : [var T], compare : (T, T) -> Order.Order, from : Nat32, mid : Nat32, size : Nat32, offset : Nat32) {
-    debug assert from < mid;
-    debug assert mid < from +% size;
-    let len = mid -% from;
-    var pos = offset;
-    var i = from;
-    var j = offset +% len;
-    let j_max = offset +% size;
-
-    var iElem = array[nat(i)];
-    var jElem = buffer[nat(j)];
-    label L loop {
-      switch (compare(jElem, iElem)) {
-        case (#less) {
-          buffer[nat(pos)] := jElem;
-          j +%= 1;
-          pos +%= 1;
-          if (j == j_max) {
-            while (i < mid) {
-              buffer[nat(pos)] := array[nat(i)];
-              i +%= 1;
-              pos +%= 1
-            };
-            break L
-          };
-          jElem := buffer[nat(j)]
-        };
-        case (_) {
-          buffer[nat(pos)] := iElem;
-          i +%= 1;
-          pos +%= 1;
-          if (i == mid) break L;
-          iElem := array[nat(i)]
-        }
-      }
-    }
+    MergeSort.sortInPlace(self, compare)
   };
 
   /// Creates a new mutable array by reversing the order of elements in `array`.

@@ -798,10 +798,51 @@ module {
   };
 
   /// Sorted iterator.  Will iterate over *all* elements to sort them, necessarily.
+  /// Sort is deterministic and stable.
+  ///
+  /// ```motoko include=import
+  /// import Nat "mo:core/Nat";
+  ///
+  /// let sorted = [3, 1, 2].values().sort();
+  /// assert sorted.toArray() == [1, 2, 3];
+  /// ```
+  ///
+  /// Runtime: O(size * log(size))
+  ///
+  /// Space: O(size)
+  ///
+  /// *Runtime and space assumes that `compare` runs in O(1) time and space.
   public func sort<T>(self : Iter<T>, compare : (implicit : (T, T) -> Order.Order)) : Iter<T> {
-    let array = toVarArray(self);
+    // Collects the elements into a mutable array that doubles its capacity,
+    // then sorts a copy of the exact size: fewer instructions and less memory
+    // than toVarArray, which links a node per element and then copies twice.
+    let ?firstValue = self.next() else return empty();
+    var buffer = Prim.Array_init(16, firstValue);
+    var count = 1;
+    for (value in self) {
+      if (count == buffer.size()) {
+        let old = buffer;
+        buffer := Prim.Array_init(2 * count, firstValue);
+        var i = 0;
+        while (i < count) {
+          buffer[i] := old[i];
+          i += 1
+        }
+      };
+      buffer[count] := value;
+      count += 1
+    };
+    let array = if (count == buffer.size()) buffer else {
+      let exact = Prim.Array_init(count, firstValue);
+      var i = 0;
+      while (i < count) {
+        exact[i] := buffer[i];
+        i += 1
+      };
+      exact
+    };
     array.sortInPlace(compare);
-    fromVarArray(array)
+    array.values()
   };
 
   /// Creates an iterator that produces a given item a specified number of times.

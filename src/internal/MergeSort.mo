@@ -92,20 +92,34 @@ module {
   // (strictly, so that no equal elements change order). Only runs of at
   // least `longRun` elements, an eighth of the array and at least 32, are
   // kept: merging a shorter one into the rest costs more than sorting it
-  // along. The stretches between the kept runs
+  // along. Below 64 elements only the run at the start is kept, if it has
+  // at least 9 elements: the rest is sorted and merged with it. The
+  // stretches between the kept runs
   // are sorted whole by the top-down merge sort below, which writes each
   // element once per level, so random input costs what the merge sort
   // alone does. Then the sorted pieces are merged in pairs.
   func naturalSort<T>(array : [var T], compare : (T, T) -> Order.Order, firstRun : Nat32) {
     let size = Prim.natToNat32(array.size());
-    let longRun : Nat32 = if (size < 64) size else if (size / 8 > 32) size / 8 else 32;
+    let longRun : Nat32 = if (size < 64) 9 else if (size / 8 > 32) size / 8 else 32;
 
-    // the run at the start, checked before anything is allocated; below 64
-    // elements only a run of the whole array is kept
+    // the run at the start, checked before anything is allocated
     var len = if (firstRun > 0) firstRun else runLength(array, compare, 0 : Nat32, size, longRun);
     if (len == size) return;
     if (size < 64) {
-      mergeSortRec(array, Prim.Array_init(nat(size / 2), array[0]), compare, 0 : Nat32, size, true, 0 : Nat32);
+      if (len < longRun) {
+        mergeSortRec(array, Prim.Array_init(nat(size / 2), array[0]), compare, 0 : Nat32, size, true, 0 : Nat32);
+        return
+      };
+      // below 64 elements only the run at the start is kept: sort the rest
+      // and merge the two
+      let rest = size -% len;
+      let buffer = Prim.Array_init(nat(if (len >= rest) rest else if (len > rest / 2) len else rest / 2), array[0]);
+      if (rest > 8) {
+        mergeSortRec(array, buffer, compare, len, size, true, 0 : Nat32)
+      } else if (rest > 1) {
+        InsertionSort.insertionSortSmall(array, array, compare, len, rest)
+      };
+      mergeRuns(array, buffer, compare, 0 : Nat32, len, size);
       return
     };
 

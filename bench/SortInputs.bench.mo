@@ -1,6 +1,7 @@
 import Bench "mo:bench";
 
 import Array "../src/Array";
+import Nat "../src/Nat";
 import Nat32 "../src/Nat32";
 import Nat64 "../src/Nat64";
 import Random "../src/Random";
@@ -13,7 +14,7 @@ module {
     let bench = Bench.Bench();
 
     bench.name("VarArray.sortInPlace by input");
-    bench.description("`VarArray.sortInPlace` with `Nat32.compare` on inputs of different shapes: random keys, already sorted, sorted with 10 random keys appended (a sorted array after a few additions), reversed, reversed with one larger key appended, the first 70%, 30%, 15% or 5% sorted and the rest random, 8 distinct keys, all keys equal, four sorted blocks one after another, a sorted array whose middle 10% is random, and a sorted array with one key in the middle changed. Each cell sorts its own array, built before the measurement.");
+    bench.description("`VarArray.sortInPlace` on records `{ key : Nat; id : Nat }` with `func (a, b) = Nat.compare(a.key, b.key)`, on inputs of different shapes: random keys, already sorted, sorted with 10 random keys appended (a sorted array after a few additions), reversed, reversed with one larger key appended, the first 70%, 30%, 15% or 5% sorted and the rest random, 8 distinct keys, all keys equal, four sorted blocks one after another, a sorted array whose middle 10% is random, and a sorted array with one key in the middle changed. Each cell sorts its own array, built before the measurement.");
 
     let rows = [
       "random",
@@ -34,6 +35,11 @@ module {
     let sizes = [1_000, 100_000];
     bench.rows(rows);
     bench.cols(["1_000", "100_000"]);
+
+    // The elements are records sorted by a field, as most callers sort:
+    // moving one stores a pointer, and compare reads the field of each.
+    type Record = { key : Nat; id : Nat };
+    func byKey(a : Record, b : Record) : { #less; #equal; #greater } = Nat.compare(a.key, b.key);
 
     let rng = Random.seed(0x5f5f5f5f5f5f5f5f);
     func random(bound : Nat64) : Nat32 = Nat64.toNat32(rng.nat64() % bound);
@@ -67,7 +73,7 @@ module {
     };
 
     // one array per cell, sorted in place by that cell only
-    let inputs = Array.tabulate(rows.size(), func row = sizes.map(func n = input(row, n)));
+    let inputs = Array.tabulate(rows.size(), func row = sizes.map(func n = input(row, n).mapEntries<Nat32, Record>(func(k, i) = { key = k.toNat(); id = i })));
 
     bench.runner(
       func(row, col) {
@@ -77,7 +83,7 @@ module {
           case "100_000" 1;
           case _ Runtime.unreachable()
         };
-        inputs[r][c].sortInPlace(Nat32.compare)
+        inputs[r][c].sortInPlace(byKey)
       }
     );
 

@@ -1,6 +1,8 @@
 // Insertion sorts for 1 to 8 elements, unrolled by hand into one case per
-// length, for VarArray.sortInPlace (small arrays and the leaves of its merge
-// sort). test/Sort.test.mo checks every case on every permutation and every
+// length, for the merge sort in MergeSort.mo (small arrays and the leaves).
+// insertionSortSmallMove reads its source through an accessor, all of a
+// leaf's elements before it writes any, so the source can be any array or
+// other indexed structure. test/Sort.test.mo checks every case on every permutation and every
 // array of keys 0 to 2 up to 8 elements: run it after any change here.
 
 import Runtime "../Runtime";
@@ -661,15 +663,15 @@ module {
   };
 
   // sort from buffer to dest array at the given offset
-  public func insertionSortSmallMove<T>(buffer : [var T], dest : [var T], compare : (T, T) -> Order.Order, newFrom : Nat32, len : Nat32, offset : Nat32) {
+  public func insertionSortSmallMove<T>(get : Nat32 -> T, dest : [var T], compare : (T, T) -> Order.Order, newFrom : Nat32, len : Nat32, offset : Nat32) {
     debug assert len > 0;
     switch (len) {
       case (1) {
-        dest[nat(offset)] := buffer[nat(newFrom)]
+        dest[nat(offset)] := get(newFrom)
       };
       case (2) {
-        let t0 = buffer[nat(newFrom)];
-        let t1 = buffer[nat(newFrom +% 1)];
+        let t0 = get(newFrom);
+        let t1 = get(newFrom +% 1);
         switch (compare(t1, t0)) {
           case (#less) {
             dest[nat(offset)] := t1;
@@ -682,9 +684,9 @@ module {
         }
       };
       case (3) {
-        var t0 = buffer[nat(newFrom)];
-        var t1 = buffer[nat(newFrom +% 1)];
-        let t2 = buffer[nat(newFrom +% 2)];
+        var t0 = get(newFrom);
+        var t1 = get(newFrom +% 1);
+        let t2 = get(newFrom +% 2);
 
         switch (compare(t1, t0)) {
           case (#less) {
@@ -718,10 +720,10 @@ module {
         }
       };
       case (4) {
-        var t0 = buffer[nat(newFrom)];
-        var t1 = buffer[nat(newFrom +% 1)];
-        var t2 = buffer[nat(newFrom +% 2)];
-        var t3 = buffer[nat(newFrom +% 3)];
+        var t0 = get(newFrom);
+        var t1 = get(newFrom +% 1);
+        var t2 = get(newFrom +% 2);
+        var t3 = get(newFrom +% 3);
 
         switch (compare(t1, t0)) {
           case (#less) {
@@ -768,11 +770,11 @@ module {
         dest[nat(offset +% 3)] := t3
       };
       case (5) {
-        var t0 = buffer[nat(newFrom)];
-        var t1 = buffer[nat(newFrom +% 1)];
-        var t2 = buffer[nat(newFrom +% 2)];
-        var t3 = buffer[nat(newFrom +% 3)];
-        var t4 = buffer[nat(newFrom +% 4)];
+        var t0 = get(newFrom);
+        var t1 = get(newFrom +% 1);
+        var t2 = get(newFrom +% 2);
+        var t3 = get(newFrom +% 3);
+        var t4 = get(newFrom +% 4);
 
         switch (compare(t1, t0)) {
           case (#less) {
@@ -841,12 +843,12 @@ module {
         dest[nat(offset +% 4)] := t4
       };
       case (6) {
-        var t0 = buffer[nat(newFrom)];
-        var t1 = buffer[nat(newFrom +% 1)];
-        var t2 = buffer[nat(newFrom +% 2)];
-        var t3 = buffer[nat(newFrom +% 3)];
-        var t4 = buffer[nat(newFrom +% 4)];
-        var t5 = buffer[nat(newFrom +% 5)];
+        var t0 = get(newFrom);
+        var t1 = get(newFrom +% 1);
+        var t2 = get(newFrom +% 2);
+        var t3 = get(newFrom +% 3);
+        var t4 = get(newFrom +% 4);
+        var t5 = get(newFrom +% 5);
 
         switch (compare(t1, t0)) {
           case (#less) {
@@ -945,13 +947,13 @@ module {
         dest[nat(offset +% 5)] := t5
       };
       case (7) {
-        var t0 = buffer[nat(newFrom)];
-        var t1 = buffer[nat(newFrom +% 1)];
-        var t2 = buffer[nat(newFrom +% 2)];
-        var t3 = buffer[nat(newFrom +% 3)];
-        var t4 = buffer[nat(newFrom +% 4)];
-        var t5 = buffer[nat(newFrom +% 5)];
-        var t6 = buffer[nat(newFrom +% 6)];
+        var t0 = get(newFrom);
+        var t1 = get(newFrom +% 1);
+        var t2 = get(newFrom +% 2);
+        var t3 = get(newFrom +% 3);
+        var t4 = get(newFrom +% 4);
+        var t5 = get(newFrom +% 5);
+        var t6 = get(newFrom +% 6);
 
         switch (compare(t1, t0)) {
           case (#less) {
@@ -1086,14 +1088,14 @@ module {
         dest[nat(offset +% 6)] := t6
       };
       case (8) {
-        var t0 = buffer[nat(newFrom)];
-        var t1 = buffer[nat(newFrom +% 1)];
-        var t2 = buffer[nat(newFrom +% 2)];
-        var t3 = buffer[nat(newFrom +% 3)];
-        var t4 = buffer[nat(newFrom +% 4)];
-        var t5 = buffer[nat(newFrom +% 5)];
-        var t6 = buffer[nat(newFrom +% 6)];
-        var t7 = buffer[nat(newFrom +% 7)];
+        var t0 = get(newFrom);
+        var t1 = get(newFrom +% 1);
+        var t2 = get(newFrom +% 2);
+        var t3 = get(newFrom +% 3);
+        var t4 = get(newFrom +% 4);
+        var t5 = get(newFrom +% 5);
+        var t6 = get(newFrom +% 6);
+        var t7 = get(newFrom +% 7);
 
         switch (compare(t1, t0)) {
           case (#less) {

@@ -17,6 +17,7 @@ import Array "../src/Array";
 import Iter "../src/Iter";
 import List "../src/List";
 import Nat "../src/Nat";
+import Nat32 "../src/Nat32";
 import Nat64 "../src/Nat64";
 import Order "../src/Order";
 import Runtime "../src/Runtime";
@@ -153,7 +154,7 @@ func checkInsertionSorts(keys : [Nat]) {
   // moved from position 1 of `from` to position 3 of `to`
   let from = VarArray.tabulate<E>(n + 2, func i = if (i < 1 or i >= n + 1) sentinel else input[i - 1]);
   let to = VarArray.repeat<E>(sentinel, n + 5);
-  SortHelper.insertionSortSmallMove(from, to, byKey, 1 : Nat32, len, 3 : Nat32);
+  SortHelper.insertionSortSmallMove(func i = from[i.toNat()], to, byKey, 1 : Nat32, len, 3 : Nat32);
   checkStableSort("insertionSortSmallMove " # debug_show keys, input, Array.tabulate(n, func i = to[i + 3]));
   for (i in Nat.range(0, n + 5)) {
     if ((i < 3 or i >= n + 3) and to[i] != sentinel) Runtime.trap("insertionSortSmallMove " # debug_show keys # " wrote outside its range")
@@ -248,6 +249,7 @@ test(
       let a = input.toVarArray<E>();
       a.sortInPlace(coin);
       checkPermutation("VarArray.sortInPlace, size " # n.toText(), input, a.toArray());
+      checkPermutation("Array.sort, size " # n.toText(), input, input.sort(coin));
       let list = List.fromArray<E>(input);
       list.sortInPlace(coin);
       checkPermutation("List.sortInPlace, size " # n.toText(), input, list.toArray())

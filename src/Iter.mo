@@ -30,6 +30,7 @@
 /// - combined using `concat`.
 
 import Prim "mo:prim";
+import MergeSort "internal/MergeSort";
 
 import Array "Array";
 import Order "Order";
@@ -814,8 +815,9 @@ module {
   /// *Runtime and space assumes that `compare` runs in O(1) time and space.
   public func sort<T>(self : Iter<T>, compare : (implicit : (T, T) -> Order.Order)) : Iter<T> {
     // Collects the elements into a mutable array that doubles its capacity,
-    // then sorts a copy of the exact size: fewer instructions and less memory
-    // than toVarArray, which links a node per element and then copies twice.
+    // then sorts them from there into an array of the exact size: fewer
+    // instructions and less memory than toVarArray, which links a node per
+    // element and then copies twice.
     let ?firstValue = self.next() else return empty();
     var buffer = Prim.Array_init(16, firstValue);
     var count = 1;
@@ -832,17 +834,7 @@ module {
       buffer[count] := value;
       count += 1
     };
-    let array = if (count == buffer.size()) buffer else {
-      let exact = Prim.Array_init(count, firstValue);
-      var i = 0;
-      while (i < count) {
-        exact[i] := buffer[i];
-        i += 1
-      };
-      exact
-    };
-    array.sortInPlace(compare);
-    array.values()
+    MergeSort.sortInto(Prim.natToNat32(count), func i = buffer[Prim.nat32ToNat(i)], compare).values()
   };
 
   /// Creates an iterator that produces a given item a specified number of times.

@@ -204,9 +204,7 @@ module {
   /// Space: O(size)
   /// *Runtime and space assumes that `compare` runs in O(1) time and space.
   public func sort<T>(self : [var T], compare : (implicit : (T, T) -> Order.Order)) : [var T] {
-    let newArray = clone(self);
-    sortInPlace(newArray, compare);
-    newArray
+    MergeSort.sortInto(Prim.natToNat32(self.size()), func i = self[nat(i)], compare)
   };
 
   /// Sorts the elements in a mutable array in place according to `compare`.

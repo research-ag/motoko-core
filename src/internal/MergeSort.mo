@@ -1,6 +1,10 @@
-// The stable merge sort behind every function that sorts: sortInPlace sorts
-// a mutable array in place. It scans the run at the start first; the leaves
-// of the merge sort are the unrolled insertion sorts in SortHelper.mo.
+// The stable merge sort behind every function that sorts.
+//
+// sortInPlace sorts a mutable array in place, and sortArray an immutable
+// array into a new one. sortInto sorts into a new mutable array from any
+// source that can be read by index, without copying the source first. Both scan the run at
+// the start first, and the leaves of the merge sort, unrolled insertion sorts
+// in SortHelper.mo, read through an accessor `get`, each element once.
 
 import Order "../Order";
 import Prim "mo:⛔";
@@ -23,7 +27,7 @@ module {
     };
     if (size <= noScanSize) {
       let buffer = Prim.Array_init(nat(size / 2), array[0]);
-      mergeSortRec(array, buffer, compare, 0 : Nat32, size, true, 0 : Nat32);
+      mergeSortRec(array, buffer, compare, func i = array[nat(i)], true, 0 : Nat32, size, true, 0 : Nat32);
       return
     };
 
@@ -75,7 +79,7 @@ module {
         InsertionSort.insertionSortSmall(dest, dest, compare, 0 : Nat32, size)
       } else {
         let buffer = Prim.Array_init(nat(size / 2), array[0]);
-        mergeSortRec(dest, buffer, compare, 0 : Nat32, size, true, 0 : Nat32)
+        mergeSortRec(dest, buffer, compare, func i = dest[nat(i)], true, 0 : Nat32, size, true, 0 : Nat32)
       };
       return Prim.Array_tabulate(nat(size), func i = dest[i])
     };
@@ -109,6 +113,8 @@ module {
   // not all of them, are known to be in order.
   func sortAfterRun<T>(array : [var T], compare : (T, T) -> Order.Order, prefix : Nat32) {
     let size = Prim.natToNat32(array.size());
+    // odd leaves of the merge sort read through get
+    func get(i : Nat32) : T = array[nat(i)];
 
     // A sorted prefix of at least an eighth of the array, typically a sorted
     // array after some additions: sort only the rest and merge the two. The
@@ -121,14 +127,81 @@ module {
       if (rest <= 8) {
         InsertionSort.insertionSortSmall(array, array, compare, prefix, rest)
       } else {
-        mergeSortRec(array, buffer, compare, prefix, size, true, 0 : Nat32)
+        mergeSortRec(array, buffer, compare, get, true, prefix, size, true, 0 : Nat32)
       };
       if (prefix < rest) mergeHead(array, buffer, compare, prefix, size) else mergeTail(array, buffer, compare, prefix, size);
       return
     };
 
     let buffer = Prim.Array_init(nat(size / 2), array[0]);
-    mergeSortRec(array, buffer, compare, 0 : Nat32, size, true, 0 : Nat32)
+    mergeSortRec(array, buffer, compare, get, true, 0 : Nat32, size, true, 0 : Nat32)
+  };
+
+  // Sorts the `size` elements that `get` returns for the indices 0 to
+  // size - 1 into a new mutable array, without a copy of the source first:
+  // the scan of the leading run copies that run, and the leaves of the merge
+  // sort read the rest, each element once. The fast paths are those of
+  // sortInPlace.
+  public func sortInto<T>(size : Nat32, get : Nat32 -> T, compare : (T, T) -> Order.Order) : [var T] {
+    if (size == 0) return [var];
+    let first = get(0);
+    let dest = Prim.Array_init(nat(size), first);
+    if (size == 1) return dest;
+    if (size <= 8) {
+      InsertionSort.insertionSortSmallMove(get, dest, compare, 0 : Nat32, size, 0 : Nat32);
+      return dest
+    };
+    if (size <= noScanSize) {
+      let buffer = Prim.Array_init(nat(size / 2), first);
+      mergeSortRec(dest, buffer, compare, get, false, 0 : Nat32, size, true, 0 : Nat32);
+      return dest
+    };
+
+    // Scan the run at the start, copying it to dest: a non-decreasing one,
+    // or a strictly decreasing one, which is then reversed.
+    let last = size -% 1;
+    let descending = isLess(compare(get(1), first));
+    var k : Nat32 = 0;
+    var current = first;
+    label scan while (k < last) {
+      let next = get(k +% 1);
+      if (isLess(compare(next, current)) != descending) break scan;
+      k +%= 1;
+      dest[nat(k)] := next;
+      current := next
+    };
+    if (descending) {
+      var i : Nat32 = 0;
+      var j = k;
+      while (i < j) {
+        let t = dest[nat(i)];
+        dest[nat(i)] := dest[nat(j)];
+        dest[nat(j)] := t;
+        i +%= 1;
+        j -%= 1
+      }
+    };
+    if (k == last) return dest;
+
+    // A sorted prefix of at least an eighth: sort only the rest into dest
+    // and merge the two, as in sortInPlace.
+    let prefix = k +% 1;
+    if (prefix > 8 and prefix >= size / 8) {
+      let rest = size -% prefix;
+      let buffer = Prim.Array_init(nat(if (prefix >= rest) rest else if (prefix > rest / 2) prefix else rest / 2), first);
+      if (rest <= 8) {
+        InsertionSort.insertionSortSmallMove(get, dest, compare, prefix, rest, prefix)
+      } else {
+        mergeSortRec(dest, buffer, compare, get, false, prefix, size, true, 0 : Nat32)
+      };
+      if (prefix < rest) mergeHead(dest, buffer, compare, prefix, size) else mergeTail(dest, buffer, compare, prefix, size);
+      return dest
+    };
+
+    // the leaves overwrite the copied prefix
+    let buffer = Prim.Array_init(nat(size / 2), first);
+    mergeSortRec(dest, buffer, compare, get, false, 0 : Nat32, size, true, 0 : Nat32);
+    dest
   };
 
   // A switch, not `order == #less`: comparing with the literal `#less`
@@ -195,14 +268,17 @@ module {
     }
   };
 
-  // input data is always in array
-  // even: write output data to array in place
+  // input data is read with get: from array itself when inPlace, else from
+  // a separate source; only the leaves read it, each element once
+  // even: write output data to array (in place when inPlace)
   // odd: write output data to buffer at offset
   // offset is only used when odd
   func mergeSortRec<T>(
     array : [var T],
     buffer : [var T],
     compare : (T, T) -> Order.Order,
+    get : Nat32 -> T,
+    inPlace : Bool,
     from : Nat32,
     to : Nat32,
     even : Bool,
@@ -213,10 +289,12 @@ module {
     debug assert size >= 4;
 
     if (size <= 8) {
-      if (even) {
-        InsertionSort.insertionSortSmall(array, array, compare, from, size); // sorts array in place
+      if (not even) {
+        InsertionSort.insertionSortSmallMove(get, buffer, compare, from, size, offset) // sorts to buffer at offset
+      } else if (inPlace) {
+        InsertionSort.insertionSortSmall(array, array, compare, from, size) // sorts array in place
       } else {
-        InsertionSort.insertionSortSmallMove(array, buffer, compare, from, size, offset); // sorts to buffer at offset
+        InsertionSort.insertionSortSmallMove(get, array, compare, from, size, from) // sorts from the source into array
       };
       return
     };
@@ -225,13 +303,13 @@ module {
     let mid = from +% len1;
     if (even) {
       // merge to array in place
-      mergeSortRec(array, buffer, compare, mid, to, true, 0 : Nat32); // sort upper half to array in place
-      mergeSortRec(array, buffer, compare, from, mid, false, 0 : Nat32); // sort lower half to beginning of buffer
+      mergeSortRec(array, buffer, compare, get, inPlace, mid, to, true, 0 : Nat32); // sort upper half to array in place
+      mergeSortRec(array, buffer, compare, get, inPlace, from, mid, false, 0 : Nat32); // sort lower half to beginning of buffer
       merge1(array, buffer, compare, from, mid, to); // merge to array in place
     } else {
       // merge to buffer at offset
-      mergeSortRec(array, buffer, compare, from, mid, true, 0 : Nat32); // lower half to array in place
-      mergeSortRec(array, buffer, compare, mid, to, false, offset +% len1); // sort upper half to buffer starting shifted offset
+      mergeSortRec(array, buffer, compare, get, inPlace, from, mid, true, 0 : Nat32); // lower half to array in place
+      mergeSortRec(array, buffer, compare, get, inPlace, mid, to, false, offset +% len1); // sort upper half to buffer starting shifted offset
       merge2(array, buffer, compare, from, mid, size, offset); // merge to buffer at offset
     }
   };

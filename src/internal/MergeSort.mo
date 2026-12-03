@@ -33,7 +33,8 @@ module {
     // a single run is then sorted. On other input the scan usually stops
     // after a few comparisons.
     let last = size -% 1;
-    var k : Nat32 = 0;
+    // the first pair, compared to choose the direction, is in the run
+    var k : Nat32 = 1;
     if (isLess(compare(array[1], array[0]))) {
       while (k < last and isLess(compare(array[nat(k +% 1)], array[nat(k)]))) k +%= 1;
       var i : Nat32 = 0;
@@ -80,7 +81,8 @@ module {
       return Prim.Array_tabulate(nat(size), func i = dest[i])
     };
     let last = size -% 1;
-    var k : Nat32 = 0;
+    // the first pair, compared to choose the direction, is in the run
+    var k : Nat32 = 1;
     let descending = isLess(compare(array[1], array[0]));
     if (descending) {
       while (k < last and isLess(compare(array[nat(k +% 1)], array[nat(k)]))) k +%= 1;

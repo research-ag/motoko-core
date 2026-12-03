@@ -217,7 +217,17 @@ suite(
               checkAllSorts(context # " sorted + " # added.toText() # " added", Array.tabulate(n, func i = if (i + added < n) i / 3 else random.below(n / 3 + 1)))
             }
           };
-          checkAllSorts(context # " descending, then ascending", Array.tabulate(n, func i = if (i < n / 2) n - i else i))
+          checkAllSorts(context # " descending, then ascending", Array.tabulate(n, func i = if (i < n / 2) n - i else i));
+          // a sorted or strictly descending prefix around the length from
+          // which sortInPlace keeps it (more than 8 and at least n / 8),
+          // then random keys that tie with the prefix
+          if (n >= 16) for (p in [9, n / 16, n / 8 - 1, n / 8, n / 8 + 1, n / 4, n / 3, n / 2 - 1].values()) {
+            if (p < n) {
+              checkAllSorts(context # " ascending prefix of " # p.toText(), Array.tabulate(n, func i = if (i < p) i / 3 else random.below(p / 3 + 1)));
+              checkAllSorts(context # " descending prefix of " # p.toText(), Array.tabulate(n, func i = if (i < p) p - i else random.below(p + 2)))
+            }
+          };
+          checkAllSorts(context # " descending, then one larger", Array.tabulate(n, func i = if (i + 1 < n) n - i else n + 1))
         }
       }
     )

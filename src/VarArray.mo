@@ -220,10 +220,11 @@ module {
   /// assert array.equal([var 2, 4, 6], Nat.equal);
   /// ```
   /// Runtime: O(size * log(size)). An array that is already sorted, or in strictly descending
-  /// order, takes O(size). One that is sorted except for its last `k` elements, `k <= size / 2`,
-  /// as after adding elements to a sorted array, takes O(size + k * log(k)).
+  /// order, takes O(size). One that starts with a sorted or strictly descending run of at least
+  /// `size / 8` elements, followed by `k` other elements, as after adding elements to a sorted
+  /// array, takes O(size + k * log(k)).
   ///
-  /// Space: O(size), or O(k) for an array that is sorted except for its last `k` elements.
+  /// Space: O(size), or O(k) when that run is at least half the array.
   /// *Runtime and space assumes that `compare` runs in O(1) time and space.
   public func sortInPlace<T>(self : [var T], compare : (implicit : (T, T) -> Order.Order)) : () {
     let size = Prim.natToNat32(self.size());
@@ -233,45 +234,45 @@ module {
       return
     };
 
-    // An input that is a single run takes one pass: a non-decreasing one is
-    // already sorted, and a strictly decreasing one only needs reversing
-    // (strictly, so that no equal elements change order). On other input
-    // the scan usually stops after a few comparisons.
+    // Scan the run at the start. A non-decreasing one is kept as it is, and
+    // a strictly decreasing one is reversed into a non-decreasing one
+    // (strictly, so that no equal elements change order). An input that is
+    // a single run is then sorted. On other input the scan usually stops
+    // after a few comparisons.
     let last = size -% 1;
     var k : Nat32 = 0;
     if (isLess(compare(self[1], self[0]))) {
       while (k < last and isLess(compare(self[nat(k +% 1)], self[nat(k)]))) k +%= 1;
-      if (k == last) {
-        var i : Nat32 = 0;
-        var j = last;
-        while (i < j) {
-          let t = self[nat(i)];
-          self[nat(i)] := self[nat(j)];
-          self[nat(j)] := t;
-          i +%= 1;
-          j -%= 1
-        };
-        return
+      var i : Nat32 = 0;
+      var j = k;
+      while (i < j) {
+        let t = self[nat(i)];
+        self[nat(i)] := self[nat(j)];
+        self[nat(j)] := t;
+        i +%= 1;
+        j -%= 1
       };
-      k := 0 // the prefix below must be non-decreasing
+      if (k == last) return
     } else {
       while (k < last and not isLess(compare(self[nat(k +% 1)], self[nat(k)]))) k +%= 1;
       if (k == last) return
     };
 
-    // A sorted prefix of at least half the array, typically a sorted array
-    // after some additions: sort only the rest and merge it in, with a
-    // buffer the size of the rest.
+    // A sorted prefix of at least an eighth of the array, typically a sorted
+    // array after some additions: sort only the rest and merge the two. The
+    // merge copies the shorter of the two into the buffer, so the buffer is
+    // never larger than half the array, as for the full sort below.
     let prefix = k +% 1;
-    if (prefix >= size -% size / 2) {
+    if (prefix > 8 and prefix >= size / 8) {
       let rest = size -% prefix;
-      let buffer = repeat(self[0], nat(rest));
+      // sorting the rest needs rest / 2, the merge the shorter run
+      let buffer = repeat(self[0], nat(if (prefix >= rest) rest else if (prefix > rest / 2) prefix else rest / 2));
       if (rest <= 8) {
         InsertionSort.insertionSortSmall(self, self, compare, prefix, rest)
       } else {
         mergeSortRec(self, buffer, compare, prefix, size, true, 0 : Nat32)
       };
-      mergeTail(self, buffer, compare, prefix, size);
+      if (prefix < rest) mergeHead(self, buffer, compare, prefix, size) else mergeTail(self, buffer, compare, prefix, size);
       return
     };
 
@@ -284,6 +285,20 @@ module {
   func isLess(order : Order.Order) : Bool = switch order {
     case (#less) true;
     case _ false
+  };
+
+  // Merges the sorted runs array[0, mid) and array[mid, to) in place, where
+  // mid <= buffer.size(): moves the first run to the buffer and merges from
+  // the front with merge1, which is stable.
+  func mergeHead<T>(array : [var T], buffer : [var T], compare : (T, T) -> Order.Order, mid : Nat32, to : Nat32) {
+    // already in order
+    if (not isLess(compare(array[nat(mid)], array[nat(mid -% 1)]))) return;
+    var i : Nat32 = 0;
+    while (i < mid) {
+      buffer[nat(i)] := array[nat(i)];
+      i +%= 1
+    };
+    merge1(array, buffer, compare, 0 : Nat32, mid, to)
   };
 
   // Merges the sorted runs array[0, mid) and array[mid, to) in place, where

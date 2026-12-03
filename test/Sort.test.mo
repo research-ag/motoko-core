@@ -218,6 +218,17 @@ suite(
             }
           };
           checkAllSorts(context # " descending, then ascending", Array.tabulate(n, func i = if (i < n / 2) n - i else i));
+          // runs anywhere: sorted blocks of 2, 3 and 7 with keys that tie
+          // across blocks, ascending and strictly descending runs of 40 and
+          // 100, and a sorted array with a few random keys in the middle
+          for (blocks in [2, 3, 7].values()) {
+            checkAllSorts(context # " " # blocks.toText() # " sorted blocks", Array.tabulate(n, func i = (i % (n / blocks + 1)) / 2))
+          };
+          for (run in [40, 100].values()) {
+            checkAllSorts(context # " ascending runs of " # run.toText(), Array.tabulate(n, func i = (i % run) / 2));
+            checkAllSorts(context # " descending runs of " # run.toText(), Array.tabulate(n, func i = run - i % run + (i / run) % 3))
+          };
+          checkAllSorts(context # " sorted with keys inserted in the middle", Array.tabulate(n, func i = if (i % 97 == 50) random.below(n + 1) else i));
           // a sorted or strictly descending prefix around the length from
           // which sortInPlace keeps it (more than 8 and at least n / 8),
           // then random keys that tie with the prefix

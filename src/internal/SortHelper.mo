@@ -2,8 +2,9 @@
 // length, for the merge sort in MergeSort.mo (small arrays and the leaves).
 // insertionSortSmallMove reads its source through an accessor, all of a
 // leaf's elements before it writes any, so the source can be any array or
-// other indexed structure. test/Sort.test.mo checks every case on every permutation and every
-// array of keys 0 to 2 up to 8 elements: run it after any change here.
+// other indexed structure. test/Sort.test.mo checks every case on every
+// permutation and every array of keys 0 to 2 up to 8 elements: run it after
+// any change here.
 
 import Runtime "../Runtime";
 import Order "../Order";

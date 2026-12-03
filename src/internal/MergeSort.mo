@@ -68,18 +68,19 @@ module {
   };
 
   // Sorts an immutable array into a new one. Up to noScanSize elements, it
-  // is sorted from the source with no scan: there the scan costs more than it
-  // saves. A larger array that is a single run needs no
-  // mutable copy: a sorted one is returned as it is, which is safe because
-  // it is immutable, and a strictly descending one is reversed by
-  // Array_tabulate. For any other, only the run at the start is copied, in
-  // order, and sortIntoAfterRun reads the rest from the source, without
-  // scanning the run again.
+  // is sorted from the source with no scan: there the scan costs more than
+  // it saves. A larger array that is a single run needs no mutable copy: a
+  // sorted one is returned as it is, which is safe because it is immutable,
+  // and a strictly descending one is reversed by Array_tabulate. For any
+  // other, a run at the start that is kept (keepsPrefix) is copied in order,
+  // and sortIntoAfterRun reads the rest from the source without scanning the
+  // run again; a run that is not kept is not copied, and the full sort reads
+  // every element from the source.
   public func sortArray<T>(array : [T], compare : (T, T) -> Order.Order) : [T] {
     let size = Prim.natToNat32(array.size());
     if (size <= 1) return array;
     if (size <= noScanSize) {
-      // the sort reads the source through get, so it needs no mutable copy of it
+      // the sort reads the source through get: no mutable copy of it
       func get(i : Nat32) : T = array[nat(i)];
       let dest = Prim.Array_init(nat(size), array[0]);
       if (size <= 8) {
@@ -121,8 +122,10 @@ module {
     Prim.Array_tabulate(nat(size), func i = dest[i])
   };
 
-  // Sorts an array of more than noScanSize elements whose first `prefix` elements,
-  // not all of them, are known to be in order.
+  // Sorts an array of more than noScanSize elements whose first `prefix`
+  // elements, not all of them, are a run. If keepsPrefix, the run is in
+  // order; otherwise it may be strictly descending, and the full sort sorts
+  // it again with the rest.
   func sortAfterRun<T>(array : [var T], compare : (T, T) -> Order.Order, prefix : Nat32) {
     let size = Prim.natToNat32(array.size());
     // odd leaves of the merge sort read through get
@@ -152,8 +155,9 @@ module {
   // Sorts the `size` elements that `get` returns for the indices 0 to
   // size - 1 into a new mutable array, without a copy of the source first:
   // the scan of the leading run copies that run, and the leaves of the merge
-  // sort read the rest, each element once. The fast paths are those of
-  // sortInPlace.
+  // sort read the rest, each element once. A run that is not kept
+  // (keepsPrefix) is read again by the leaves of the full sort. The fast
+  // paths are those of sortInPlace.
   public func sortInto<T>(size : Nat32, get : Nat32 -> T, compare : (T, T) -> Order.Order) : [var T] {
     if (size == 0) return [var];
     let first = get(0);

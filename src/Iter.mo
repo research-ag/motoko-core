@@ -815,9 +815,9 @@ module {
   /// *Runtime and space assumes that `compare` runs in O(1) time and space.
   public func sort<T>(self : Iter<T>, compare : (implicit : (T, T) -> Order.Order)) : Iter<T> {
     // Collects the elements into a mutable array that doubles its capacity,
-    // then sorts them from there into an array of the exact size: fewer
-    // instructions and less memory than toVarArray, which links a node per
-    // element and then copies twice.
+    // then sorts them from there into an array of the exact size, or in place
+    // if they fill the buffer exactly: fewer instructions and less memory than
+    // toVarArray, which links a node per element and then copies twice.
     let ?firstValue = self.next() else return empty();
     var buffer = Prim.Array_init(16, firstValue);
     var count = 1;
@@ -834,7 +834,14 @@ module {
       buffer[count] := value;
       count += 1
     };
-    MergeSort.sortInto(Prim.natToNat32(count), func i = buffer[Prim.nat32ToNat(i)], compare).values()
+    // a full buffer is already of the exact size: sort it in place
+    if (count == buffer.size()) {
+      MergeSort.sortInPlace(buffer, compare);
+      return buffer.values()
+    };
+    // capture an immutable binding, not the mutable variable
+    let source = buffer;
+    MergeSort.sortInto(Prim.natToNat32(count), func i = source[Prim.nat32ToNat(i)], compare).values()
   };
 
   /// Creates an iterator that produces a given item a specified number of times.

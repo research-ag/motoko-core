@@ -58,28 +58,25 @@ module {
   };
 
   // Sorts an immutable array into a new one. Up to noScanSize elements, it
-  // is copied and sorted with no scan: there the scan costs more than it
+  // is sorted from the source with no scan: there the scan costs more than it
   // saves. A larger array that is a single run needs no
   // mutable copy: a sorted one is returned as it is, which is safe because
   // it is immutable, and a strictly descending one is reversed by
-  // Array_tabulate. Any other is copied, with a descending run at the start
-  // reversed on the way, and sorted by sortAfterRun, which knows the run and
-  // does not scan it again.
+  // Array_tabulate. For any other, only the run at the start is copied, in
+  // order, and sortIntoAfterRun reads the rest from the source, without
+  // scanning the run again.
   public func sortArray<T>(array : [T], compare : (T, T) -> Order.Order) : [T] {
     let size = Prim.natToNat32(array.size());
     if (size <= 1) return array;
     if (size <= noScanSize) {
+      // the sort reads the source through get, so it needs no mutable copy of it
+      func get(i : Nat32) : T = array[nat(i)];
       let dest = Prim.Array_init(nat(size), array[0]);
-      var i : Nat32 = 0;
-      while (i < size) {
-        dest[nat(i)] := array[nat(i)];
-        i +%= 1
-      };
       if (size <= 8) {
-        InsertionSort.insertionSortSmall(dest, dest, compare, 0 : Nat32, size)
+        InsertionSort.insertionSortSmallMove(get, dest, compare, 0 : Nat32, size, 0 : Nat32)
       } else {
         let buffer = Prim.Array_init(nat(size / 2), array[0]);
-        mergeSortRec(dest, buffer, compare, func i = dest[nat(i)], true, 0 : Nat32, size, true, 0 : Nat32)
+        mergeSortRec(dest, buffer, compare, get, false, 0 : Nat32, size, true, 0 : Nat32)
       };
       return Prim.Array_tabulate(nat(size), func i = dest[i])
     };
@@ -93,6 +90,7 @@ module {
       while (k < last and not isLess(compare(array[nat(k +% 1)], array[nat(k)]))) k +%= 1;
       if (k == last) return array
     };
+    // copy only the run, in order; the sort reads the rest from the source
     let dest = Prim.Array_init(nat(size), array[0]);
     var i : Nat32 = 0;
     if (descending) {
@@ -100,12 +98,13 @@ module {
         dest[nat(i)] := array[nat(k -% i)];
         i +%= 1
       }
+    } else {
+      while (i <= k) {
+        dest[nat(i)] := array[nat(i)];
+        i +%= 1
+      }
     };
-    while (i < size) {
-      dest[nat(i)] := array[nat(i)];
-      i +%= 1
-    };
-    sortAfterRun(dest, compare, k +% 1);
+    sortIntoAfterRun(dest, func i = array[nat(i)], compare, size, k +% 1);
     Prim.Array_tabulate(nat(size), func i = dest[i])
   };
 
@@ -182,10 +181,17 @@ module {
       }
     };
     if (k == last) return dest;
+    sortIntoAfterRun(dest, get, compare, size, k +% 1);
+    dest
+  };
 
+  // Sorts the `size` elements that `get` returns into dest, of more than
+  // noScanSize elements, whose first `prefix` elements, not all of them,
+  // already hold the run at the start of the source in order.
+  func sortIntoAfterRun<T>(dest : [var T], get : Nat32 -> T, compare : (T, T) -> Order.Order, size : Nat32, prefix : Nat32) {
+    let first = dest[0];
     // A sorted prefix of at least an eighth: sort only the rest into dest
     // and merge the two, as in sortInPlace.
-    let prefix = k +% 1;
     if (prefix > 8 and prefix >= size / 8) {
       let rest = size -% prefix;
       let buffer = Prim.Array_init(nat(if (prefix >= rest) rest else if (prefix > rest / 2) prefix else rest / 2), first);
@@ -195,13 +201,13 @@ module {
         mergeSortRec(dest, buffer, compare, get, false, prefix, size, true, 0 : Nat32)
       };
       if (prefix < rest) mergeHead(dest, buffer, compare, prefix, size) else mergeTail(dest, buffer, compare, prefix, size);
-      return dest
+      return
     };
 
-    // the leaves overwrite the copied prefix
+    // the leaves overwrite the copied prefix; a descending run read from
+    // the source has no equal elements, so the sort stays stable
     let buffer = Prim.Array_init(nat(size / 2), first);
-    mergeSortRec(dest, buffer, compare, get, false, 0 : Nat32, size, true, 0 : Nat32);
-    dest
+    mergeSortRec(dest, buffer, compare, get, false, 0 : Nat32, size, true, 0 : Nat32)
   };
 
   // A switch, not `order == #less`: comparing with the literal `#less`

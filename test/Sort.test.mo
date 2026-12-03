@@ -259,9 +259,51 @@ test(
       let a = input.toVarArray<E>();
       a.sortInPlace(coin);
       checkPermutation("VarArray.sortInPlace, size " # n.toText(), input, a.toArray());
+      checkPermutation("Array.sort, size " # n.toText(), input, input.sort(coin));
+      checkPermutation("VarArray.sort, size " # n.toText(), input, input.toVarArray<E>().sort(coin).toArray());
+      checkPermutation("Iter.sort, size " # n.toText(), input, input.values().sort(coin).toArray());
       let list = List.fromArray<E>(input);
       list.sortInPlace(coin);
       checkPermutation("List.sortInPlace, size " # n.toText(), input, list.toArray())
+    }
+  }
+);
+
+test(
+  "a compare that turns inconsistent after the scan still returns a permutation",
+  func() {
+    // The first three quarters of the keys are ascending, or strictly
+    // descending, so the scan keeps a long run; after `honest` calls, the
+    // compare answers at random, in the sort of the rest and in the merge.
+    let random = Random(13);
+    var honest = 0;
+    func late(a : E, b : E) : Order.Order {
+      if (honest > 0) {
+        honest -= 1;
+        return byKey(a, b)
+      };
+      switch (random.below(3)) {
+        case 0 #less;
+        case 1 #equal;
+        case _ #greater
+      }
+    };
+    for (n in Nat.range(17, 200)) {
+      let q = n * 3 / 4;
+      for (descending in [false, true].values()) {
+        let source = withIds(Array.tabulate(n, func i = if (i >= q) n + q - i else if descending n - i else i));
+        let context = ", size " # n.toText() # (if descending ", descending" else "");
+        honest := n;
+        let a = source.toVarArray<E>();
+        a.sortInPlace(late);
+        checkPermutation("VarArray.sortInPlace" # context, source, a.toArray());
+        honest := n;
+        checkPermutation("Array.sort" # context, source, source.sort(late));
+        honest := n;
+        checkPermutation("VarArray.sort" # context, source, source.toVarArray<E>().sort(late).toArray());
+        honest := n;
+        checkPermutation("Iter.sort" # context, source, source.values().sort(late).toArray())
+      }
     }
   }
 );

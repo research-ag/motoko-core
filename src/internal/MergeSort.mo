@@ -9,11 +9,11 @@ import InsertionSort "SortHelper";
 module {
   let nat = Prim.nat32ToNat;
 
-  public func sortInPlace<T>(self : [var T], compare : (T, T) -> Order.Order) {
-    let size = Prim.natToNat32(self.size());
+  public func sortInPlace<T>(array : [var T], compare : (T, T) -> Order.Order) {
+    let size = Prim.natToNat32(array.size());
     if (size <= 1) return;
     if (size <= 8) {
-      InsertionSort.insertionSortSmall(self, self, compare, 0 : Nat32, size);
+      InsertionSort.insertionSortSmall(array, array, compare, 0 : Nat32, size);
       return
     };
 
@@ -24,23 +24,23 @@ module {
     // after a few comparisons.
     let last = size -% 1;
     var k : Nat32 = 0;
-    if (isLess(compare(self[1], self[0]))) {
-      while (k < last and isLess(compare(self[nat(k +% 1)], self[nat(k)]))) k +%= 1;
+    if (isLess(compare(array[1], array[0]))) {
+      while (k < last and isLess(compare(array[nat(k +% 1)], array[nat(k)]))) k +%= 1;
       var i : Nat32 = 0;
       var j = k;
       while (i < j) {
-        let t = self[nat(i)];
-        self[nat(i)] := self[nat(j)];
-        self[nat(j)] := t;
+        let t = array[nat(i)];
+        array[nat(i)] := array[nat(j)];
+        array[nat(j)] := t;
         i +%= 1;
         j -%= 1
       };
       if (k == last) return
     } else {
-      while (k < last and not isLess(compare(self[nat(k +% 1)], self[nat(k)]))) k +%= 1;
+      while (k < last and not isLess(compare(array[nat(k +% 1)], array[nat(k)]))) k +%= 1;
       if (k == last) return
     };
-    sortAfterRun(self, compare, k +% 1)
+    sortAfterRun(array, compare, k +% 1)
   };
 
   // Sorts an immutable array into a new one. Up to 8 elements, it is copied
@@ -92,8 +92,8 @@ module {
 
   // Sorts an array of more than 8 elements whose first `prefix` elements,
   // not all of them, are known to be in order.
-  func sortAfterRun<T>(self : [var T], compare : (T, T) -> Order.Order, prefix : Nat32) {
-    let size = Prim.natToNat32(self.size());
+  func sortAfterRun<T>(array : [var T], compare : (T, T) -> Order.Order, prefix : Nat32) {
+    let size = Prim.natToNat32(array.size());
 
     // A sorted prefix of at least an eighth of the array, typically a sorted
     // array after some additions: sort only the rest and merge the two. The
@@ -102,18 +102,18 @@ module {
     if (prefix > 8 and prefix >= size / 8) {
       let rest = size -% prefix;
       // sorting the rest needs rest / 2, the merge the shorter run
-      let buffer = Prim.Array_init(nat(if (prefix >= rest) rest else if (prefix > rest / 2) prefix else rest / 2), self[0]);
+      let buffer = Prim.Array_init(nat(if (prefix >= rest) rest else if (prefix > rest / 2) prefix else rest / 2), array[0]);
       if (rest <= 8) {
-        InsertionSort.insertionSortSmall(self, self, compare, prefix, rest)
+        InsertionSort.insertionSortSmall(array, array, compare, prefix, rest)
       } else {
-        mergeSortRec(self, buffer, compare, prefix, size, true, 0 : Nat32)
+        mergeSortRec(array, buffer, compare, prefix, size, true, 0 : Nat32)
       };
-      if (prefix < rest) mergeHead(self, buffer, compare, prefix, size) else mergeTail(self, buffer, compare, prefix, size);
+      if (prefix < rest) mergeHead(array, buffer, compare, prefix, size) else mergeTail(array, buffer, compare, prefix, size);
       return
     };
 
-    let buffer = Prim.Array_init(nat(size / 2), self[0]);
-    mergeSortRec(self, buffer, compare, 0 : Nat32, size, true, 0 : Nat32)
+    let buffer = Prim.Array_init(nat(size / 2), array[0]);
+    mergeSortRec(array, buffer, compare, 0 : Nat32, size, true, 0 : Nat32)
   };
 
   // A switch, not `order == #less`: comparing with the literal `#less`

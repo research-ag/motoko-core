@@ -40,12 +40,57 @@ module {
       while (k < last and not isLess(compare(self[nat(k +% 1)], self[nat(k)]))) k +%= 1;
       if (k == last) return
     };
+    sortAfterRun(self, compare, k +% 1)
+  };
+
+  // Sorts an immutable array into a new one. An array that is a single run
+  // needs no mutable copy: a sorted one is returned as it is, which is safe
+  // because it is immutable, and a strictly descending one is reversed by
+  // Array_tabulate. Any other is copied, with a descending run at the start
+  // reversed on the way, and sorted by sortAfterRun, which knows the run and
+  // does not scan it again.
+  public func sortArray<T>(array : [T], compare : (T, T) -> Order.Order) : [T] {
+    let size = Prim.natToNat32(array.size());
+    if (size <= 1) return array;
+    let last = size -% 1;
+    var k : Nat32 = 0;
+    let descending = isLess(compare(array[1], array[0]));
+    if (descending) {
+      while (k < last and isLess(compare(array[nat(k +% 1)], array[nat(k)]))) k +%= 1;
+      if (k == last) return Prim.Array_tabulate(nat(size), func i = array[nat(last) - i])
+    } else {
+      while (k < last and not isLess(compare(array[nat(k +% 1)], array[nat(k)]))) k +%= 1;
+      if (k == last) return array
+    };
+    let dest = Prim.Array_init(nat(size), array[0]);
+    var i : Nat32 = 0;
+    if (descending) {
+      while (i <= k) {
+        dest[nat(i)] := array[nat(k -% i)];
+        i +%= 1
+      }
+    };
+    while (i < size) {
+      dest[nat(i)] := array[nat(i)];
+      i +%= 1
+    };
+    if (size <= 8) {
+      InsertionSort.insertionSortSmall(dest, dest, compare, 0 : Nat32, size)
+    } else {
+      sortAfterRun(dest, compare, k +% 1)
+    };
+    Prim.Array_tabulate(nat(size), func i = dest[i])
+  };
+
+  // Sorts an array of more than 8 elements whose first `prefix` elements,
+  // not all of them, are known to be in order.
+  func sortAfterRun<T>(self : [var T], compare : (T, T) -> Order.Order, prefix : Nat32) {
+    let size = Prim.natToNat32(self.size());
 
     // A sorted prefix of at least an eighth of the array, typically a sorted
     // array after some additions: sort only the rest and merge the two. The
     // merge copies the shorter of the two into the buffer, so the buffer is
     // never larger than half the array, as for the full sort below.
-    let prefix = k +% 1;
     if (prefix > 8 and prefix >= size / 8) {
       let rest = size -% prefix;
       // sorting the rest needs rest / 2, the merge the shorter run

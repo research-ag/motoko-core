@@ -13,13 +13,18 @@ module {
     let bench = Bench.Bench();
 
     bench.name("VarArray.sortInPlace by input");
-    bench.description("`VarArray.sortInPlace` with `Nat32.compare` on inputs of different shapes: random keys, already sorted, sorted with 10 random keys appended (a sorted array after a few additions), reversed, 8 distinct keys, and all keys equal. Each cell sorts its own array, built before the measurement.");
+    bench.description("`VarArray.sortInPlace` with `Nat32.compare` on inputs of different shapes: random keys, already sorted, sorted with 10 random keys appended (a sorted array after a few additions), reversed, reversed with one larger key appended, the first 70%, 30%, 15% or 5% sorted and the rest random, 8 distinct keys, and all keys equal. Each cell sorts its own array, built before the measurement.");
 
     let rows = [
       "random",
       "sorted",
       "sorted + 10 appended",
       "reversed",
+      "reversed + 1 larger",
+      "70% sorted",
+      "30% sorted",
+      "15% sorted",
+      "5% sorted",
       "8 distinct keys",
       "all equal"
     ];
@@ -30,6 +35,12 @@ module {
     let rng = Random.seed(0x5f5f5f5f5f5f5f5f);
     func random(bound : Nat64) : Nat32 = Nat64.toNat32(rng.nat64() % bound);
 
+    // the first `percent`% of n ascending, the rest random keys
+    func sortedPrefix(n : Nat, percent : Nat) : [var Nat32] {
+      let p = n * percent / 100;
+      VarArray.tabulate(n, func i = if (i < p) Nat32.fromIntWrap(i * (2 ** 32) / p) else random(2 ** 32))
+    };
+
     func input(row : Nat, n : Nat) : [var Nat32] {
       let size32 = Nat32.fromIntWrap(n);
       switch row {
@@ -37,7 +48,12 @@ module {
         case 1 VarArray.tabulate(n, func i = Nat32.fromIntWrap(i));
         case 2 VarArray.tabulate(n, func i = if (i + 10 < n) Nat32.fromIntWrap(i) else random(size32.toNat64()));
         case 3 VarArray.tabulate(n, func i = size32 -% Nat32.fromIntWrap(i));
-        case 4 VarArray.tabulate(n, func _ = random(8));
+        case 4 VarArray.tabulate(n, func i = if (i + 1 < n) size32 -% Nat32.fromIntWrap(i) else size32 +% 1);
+        case 5 sortedPrefix(n, 70);
+        case 6 sortedPrefix(n, 30);
+        case 7 sortedPrefix(n, 15);
+        case 8 sortedPrefix(n, 5);
+        case 9 VarArray.tabulate(n, func _ = random(8));
         case _ VarArray.repeat<Nat32>(7, n)
       }
     };

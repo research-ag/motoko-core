@@ -1,8 +1,8 @@
 // The stable merge sort behind every function that sorts: sortInPlace sorts
 // a mutable array in place. Above noScanSize elements it is a natural merge
-// sort, as Timsort and powersort are: it finds the sorted runs in the array,
-// sorts the gaps between them in blocks, and merges the runs in powersort
-// order. The leaves of the merge sort are the unrolled insertion sorts in
+// sort, as Timsort and powersort are: it finds the long sorted runs in the
+// array, sorts the stretches between them, and merges the pieces. The
+// leaves of the merge sort are the unrolled insertion sorts in
 // SortHelper.mo.
 
 import Order "../Order";
@@ -89,122 +89,100 @@ module {
   // `firstRun` is the length of a non-decreasing run known at the start, or
   // 0. A run is non-decreasing, or strictly decreasing and then reversed
   // (strictly, so that no equal elements change order). Only runs of at
-  // least `longRun` elements are kept: merging a shorter one into the rest
-  // costs more than sorting it along. The stretches between the kept runs
+  // least `longRun` elements, an eighth of the array and at least 32, are
+  // kept: merging a shorter one into the rest costs more than sorting it
+  // along. The stretches between the kept runs
   // are sorted whole by the top-down merge sort below, which writes each
   // element once per level, so random input costs what the merge sort
-  // alone does. The sorted pieces wait on a stack, ordered by their
-  // powersort power, which merges them in a near-optimal order (Munro and
-  // Wild, 2018).
+  // alone does. Then the sorted pieces are merged in pairs.
   func naturalSort<T>(array : [var T], compare : (T, T) -> Order.Order, firstRun : Nat32) {
     let size = Prim.natToNat32(array.size());
+    let longRun : Nat32 = if (size < 64) size else if (size / 8 > 32) size / 8 else 32;
 
-    // the scan for runs steps by minRun, between 32 and 64
-    var minRun = size;
-    var odd : Nat32 = 0;
-    while (minRun >= 64) {
-      odd |= minRun & 1;
-      minRun >>= 1
-    };
-    minRun +%= odd;
-    let longRun = if (size / 8 > minRun) size / 8 else minRun;
-
-    // the run at the start, checked before anything is allocated
-    let first = if (firstRun > 0) firstRun else runLength(array, compare, 0 : Nat32, size, longRun);
-    if (first == size) return;
-    if (first < longRun and longRun >= size) {
-      // below 64 elements only a run of the whole array is kept
+    // the run at the start, checked before anything is allocated; below 64
+    // elements only a run of the whole array is kept
+    var len = if (firstRun > 0) firstRun else runLength(array, compare, 0 : Nat32, size, longRun);
+    if (len == size) return;
+    if (size < 64) {
       mergeSortRec(array, Prim.Array_init(nat(size / 2), array[0]), compare, 0 : Nat32, size, true, 0 : Nat32);
       return
     };
 
-    // First pass: the runs to keep, at most 8 since each has at least an
-    // eighth of the array. A run that is too short is looked past: the
-    // next run is looked for minRun further on.
-    let runStarts = Prim.Array_init<Nat32>(8, 0);
-    let runLengths = Prim.Array_init<Nat32>(8, 0);
-    var runs = 0;
+    // First pass: split the array into kept runs and the stretches between
+    // them, at most 8 runs and 9 stretches. After a run that is too short,
+    // the next one is looked for longRun / 2 elements further on, which
+    // still finds every run of at least 1.5 * longRun.
+    let starts = Prim.Array_init<Nat32>(17, 0);
+    let lengths = Prim.Array_init<Nat32>(17, 0);
+    let unsorted = Prim.Array_init(17, false);
+    var count = 0;
+    var longest : Nat32 = 0; // the longest piece
+    var stretchNeed : Nat32 = 0; // half the longest stretch
+    func add(from : Nat32, to : Nat32, isStretch : Bool) {
+      let n = to -% from;
+      if (n == 0) return;
+      starts[count] := from;
+      lengths[count] := n;
+      unsorted[count] := isStretch;
+      count += 1;
+      if (n > longest) longest := n;
+      if (isStretch and n / 2 > stretchNeed) stretchNeed := n / 2
+    };
+    var stretch : Nat32 = 0; // the stretch [stretch, start) is not added yet
     var start : Nat32 = 0;
-    var len = first; // already reversed if it is long enough to keep
     loop {
-      if (len >= longRun and runs < 8) {
-        runStarts[runs] := start;
-        runLengths[runs] := len;
-        runs += 1;
-        start +%= len
+      if (len >= longRun and count < 16) {
+        add(stretch, start, true);
+        add(start, start +% len, false);
+        start +%= len;
+        stretch := start
       } else {
-        start +%= if (len > minRun) len else minRun
+        start +%= if (len > longRun / 2) len else longRun / 2
       };
       if (start >= size) break;
       len := runLength(array, compare, start, size, longRun)
     };
+    add(stretch, size, true);
 
-    // The pieces are the runs and the stretches between them, which are
-    // sorted whole by the top-down merge sort: it writes each element once
-    // per level, so random input costs what the merge sort alone does.
-    // Sorting a stretch takes half its length of buffer, and a merge the
-    // shorter side, which never exceeds size - (the longest piece). So the
-    // buffer is allocated once.
-    var longest : Nat32 = 0;
-    var gapNeed : Nat32 = 0;
-    var gapStart : Nat32 = 0;
-    var r = 0;
-    while (r <= runs) {
-      let gapEnd = if (r < runs) runStarts[r] else size;
-      let gap = gapEnd -% gapStart;
-      if (gap > longest) longest := gap;
-      if (gap / 2 > gapNeed) gapNeed := gap / 2;
-      if (r < runs) {
-        if (runLengths[r] > longest) longest := runLengths[r];
-        gapStart := gapEnd +% runLengths[r]
-      };
-      r += 1
-    };
+    // The stretches are sorted whole by the top-down merge sort: it writes
+    // each element once per level, so random input costs what the merge
+    // sort alone does. A merge needs the shorter side, which never exceeds
+    // min(size / 2, size - the longest piece), so the buffer is allocated
+    // once.
     let mergeNeed = if (size -% longest < size / 2) size -% longest else size / 2;
-    let buffer = Prim.Array_init(nat(if (gapNeed > mergeNeed) gapNeed else mergeNeed), array[0]);
+    let buffer = Prim.Array_init(nat(if (stretchNeed > mergeNeed) stretchNeed else mergeNeed), array[0]);
+    var i = 0;
+    while (i < count) {
+      if (unsorted[i]) {
+        let from = starts[i];
+        if (lengths[i] > 8) {
+          mergeSortRec(array, buffer, compare, from, from +% lengths[i], true, 0 : Nat32)
+        } else if (lengths[i] > 1) {
+          InsertionSort.insertionSortSmall(array, array, compare, from, lengths[i])
+        }
+      };
+      i += 1
+    };
 
-    // Second pass: sort the stretches and merge the pieces in powersort
-    // order. The pieces wait on a stack whose powers grow upwards.
-    let starts = Prim.Array_init<Nat32>(17, 0);
-    let lengths = Prim.Array_init<Nat32>(17, 0);
-    let powers = Prim.Array_init<Nat32>(17, 0);
-    var count = 0;
-    func merge() {
-      let mid = starts[count - 1];
-      mergeRuns(array, buffer, compare, starts[count - 2], mid, mid +% lengths[count - 1]);
-      lengths[count - 2] +%= lengths[count - 1];
-      count -= 1
-    };
-    func push(from : Nat32, to : Nat32) {
-      let len = to -% from;
-      if (len == 0) return;
-      if (count > 0) {
-        let power = powerOf(starts[count - 1], lengths[count - 1], len, size);
-        while (count > 1 and powers[count - 2] > power) merge();
-        powers[count - 1] := power
+    // Second pass: merge neighbouring pieces in pairs, round by round,
+    // until one is left; with at most 17 pieces that is close enough to an
+    // optimal merge order.
+    while (count > 1) {
+      i := 0;
+      var j = 0;
+      while (i < count) {
+        starts[j] := starts[i];
+        lengths[j] := lengths[i];
+        if (i + 1 < count) {
+          let mid = starts[i + 1];
+          mergeRuns(array, buffer, compare, starts[i], mid, mid +% lengths[i + 1]);
+          lengths[j] +%= lengths[i + 1]
+        };
+        i += 2;
+        j += 1
       };
-      starts[count] := from;
-      lengths[count] := len;
-      count += 1
-    };
-    gapStart := 0;
-    r := 0;
-    while (r <= runs) {
-      let gapEnd = if (r < runs) runStarts[r] else size;
-      let gap = gapEnd -% gapStart;
-      if (gap > 8) {
-        mergeSortRec(array, buffer, compare, gapStart, gapEnd, true, 0 : Nat32)
-      } else if (gap > 1) {
-        InsertionSort.insertionSortSmall(array, array, compare, gapStart, gap)
-      };
-      push(gapStart, gapEnd);
-      if (r < runs) {
-        gapStart := gapEnd +% runLengths[r];
-        push(gapEnd, gapStart)
-      };
-      r += 1
-    };
-    while (count > 1) merge()
+      count := j
+    }
   };
 
   // The length of the run at `start`: non-decreasing, or strictly
@@ -232,28 +210,6 @@ module {
       array[nat(j)] := t;
       i +%= 1;
       j -%= 1
-    }
-  };
-
-  // The powersort power of the boundary between the runs [s1, s1 + n1) and
-  // [s1 + n1, s1 + n1 + n2) of an array of `size` elements: the depth at
-  // which the boundary falls in a balanced merge tree over the array.
-  func powerOf(s1 : Nat32, n1 : Nat32, n2 : Nat32, size : Nat32) : Nat32 {
-    let n = Prim.nat32ToNat64(size);
-    // twice the midpoints of the two runs
-    var a = 2 *% Prim.nat32ToNat64(s1) +% Prim.nat32ToNat64(n1);
-    var b = a +% Prim.nat32ToNat64(n1) +% Prim.nat32ToNat64(n2);
-    var power : Nat32 = 0;
-    loop {
-      power +%= 1;
-      if (a >= n) {
-        a -%= n;
-        b -%= n
-      } else if (b >= n) {
-        return power
-      };
-      a <<= 1;
-      b <<= 1
     }
   };
 

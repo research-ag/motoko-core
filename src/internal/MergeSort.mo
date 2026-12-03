@@ -107,8 +107,8 @@ module {
 
   // Sorts an array of more than noScanSize elements whose first `prefix` elements,
   // not all of them, are known to be in order.
-  func sortAfterRun<T>(self : [var T], compare : (T, T) -> Order.Order, prefix : Nat32) {
-    let size = Prim.natToNat32(self.size());
+  func sortAfterRun<T>(array : [var T], compare : (T, T) -> Order.Order, prefix : Nat32) {
+    let size = Prim.natToNat32(array.size());
 
     // A sorted prefix of at least an eighth of the array, typically a sorted
     // array after some additions: sort only the rest and merge the two. The
@@ -117,18 +117,18 @@ module {
     if (prefix > 8 and prefix >= size / 8) {
       let rest = size -% prefix;
       // sorting the rest needs rest / 2, the merge the shorter run
-      let buffer = Prim.Array_init(nat(if (prefix >= rest) rest else if (prefix > rest / 2) prefix else rest / 2), self[0]);
+      let buffer = Prim.Array_init(nat(if (prefix >= rest) rest else if (prefix > rest / 2) prefix else rest / 2), array[0]);
       if (rest <= 8) {
-        InsertionSort.insertionSortSmall(self, self, compare, prefix, rest)
+        InsertionSort.insertionSortSmall(array, array, compare, prefix, rest)
       } else {
-        mergeSortRec(self, buffer, compare, prefix, size, true, 0 : Nat32)
+        mergeSortRec(array, buffer, compare, prefix, size, true, 0 : Nat32)
       };
-      if (prefix < rest) mergeHead(self, buffer, compare, prefix, size) else mergeTail(self, buffer, compare, prefix, size);
+      if (prefix < rest) mergeHead(array, buffer, compare, prefix, size) else mergeTail(array, buffer, compare, prefix, size);
       return
     };
 
-    let buffer = Prim.Array_init(nat(size / 2), self[0]);
-    mergeSortRec(self, buffer, compare, 0 : Nat32, size, true, 0 : Nat32)
+    let buffer = Prim.Array_init(nat(size / 2), array[0]);
+    mergeSortRec(array, buffer, compare, 0 : Nat32, size, true, 0 : Nat32)
   };
 
   // A switch, not `order == #less`: comparing with the literal `#less`

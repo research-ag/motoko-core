@@ -28,6 +28,7 @@
       "func join<T>(self : Types.Iter<[T]>) : [T]",
       "func keys<T>(self : [T]) : Types.Iter<Nat>",
       "func lastIndexOf<T>(self : [T], equal : (implicit : (T, T) -> Bool), element : T) : ?Nat",
+      "func lowerBound<T>(self : [T], compare : (implicit : (T, T) -> Order.Order), element : T) : Nat",
       "func map<T, R>(self : [T], f : T -> R) : [R]",
       "func mapEntries<T, R>(self : [T], f : (T, Nat) -> R) : [R]",
       "func mapResult<T, R, E>(self : [T], f : T -> Types.Result<R, E>) : Types.Result<[R], E>",
@@ -45,6 +46,7 @@
       "func toBlob(self : [Nat8]) : Blob",
       "func toText<T>(self : [T], f : (implicit : (toText : T -> Text))) : Text",
       "func toVarArray<T>(self : [T]) : [var T]",
+      "func upperBound<T>(self : [T], compare : (implicit : (T, T) -> Order.Order), element : T) : Nat",
       "func values<T>(self : [T]) : Types.Iter<T>"
     ]
   },
@@ -642,6 +644,7 @@
       "func keys<T>(self : List<T>) : Types.Iter<Nat>",
       "func last<T>(self : List<T>) : ?T",
       "func lastIndexOf<T>(self : List<T>, equal : (implicit : (T, T) -> Bool), element : T) : ?Nat",
+      "func lowerBound<T>(self : List<T>, compare : (implicit : (T, T) -> Types.Order), element : T) : Nat",
       "func map<T, R>(self : List<T>, f : T -> R) : List<R>",
       "func mapEntries<T, R>(self : List<T>, f : (T, Nat) -> R) : List<R>",
       "func mapInPlace<T>(self : List<T>, f : T -> T)",
@@ -675,6 +678,7 @@
       "func toText<T>(self : List<T>, toText : (implicit : T -> Text)) : Text",
       "func toVarArray<T>(self : List<T>) : [var T]",
       "func truncate<T>(self : List<T>, newSize : Nat)",
+      "func upperBound<T>(self : List<T>, compare : (implicit : (T, T) -> Types.Order), element : T) : Nat",
       "func values<T>(self : List<T>) : Types.Iter<T>"
     ]
   },
@@ -1567,6 +1571,7 @@
       "func join<T>(self : Types.Iter<[var T]>) : [var T]",
       "func keys<T>(self : [var T]) : Types.Iter<Nat>",
       "func lastIndexOf<T>(self : [var T], equal : (implicit : (T, T) -> Bool), element : T) : ?Nat",
+      "func lowerBound<T>(self : [var T], compare : (implicit : (T, T) -> Order.Order), element : T) : Nat",
       "func map<T, R>(self : [var T], f : T -> R) : [var R]",
       "func mapEntries<T, R>(self : [var T], f : (T, Nat) -> R) : [var R]",
       "func mapInPlace<T>(self : [var T], f : T -> T)",
@@ -1587,6 +1592,7 @@
       "func toArray<T>(self : [var T]) : [T]",
       "func toBlob(self : [var Nat8]) : Blob",
       "func toText<T>(self : [var T], f : (implicit : (toText : T -> Text))) : Text",
+      "func upperBound<T>(self : [var T], compare : (implicit : (T, T) -> Order.Order), element : T) : Nat",
       "func values<T>(self : [var T]) : Types.Iter<T>"
     ]
   },

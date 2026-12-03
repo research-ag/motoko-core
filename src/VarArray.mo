@@ -1354,6 +1354,7 @@ module {
   /// Returns `#found(index)` if the element is found, or `#insertionIndex(index)` with the index
   ///
   /// If there are multiple equal elements, no guarantee is made about which index is returned.
+  /// To find the first or the last of them, use `lowerBound` or `upperBound`.
   /// The array must be sorted in ascending order according to the `compare` function.
   ///
   /// ```motoko include=import
@@ -1384,6 +1385,76 @@ module {
       }
     };
     #insertionIndex left
+  };
+
+  /// Returns the index of the first element in a sorted array that is not less than `element`,
+  /// or the size of the array if every element is less.
+  ///
+  /// Of several elements equal to `element`, this is the index of the first, so
+  /// `upperBound(element) - lowerBound(element)` is how many there are. For an `element` that is
+  /// not in the array, it is the index where `element` would be inserted, as `binarySearch` returns.
+  /// The array must be sorted in ascending order according to the `compare` function.
+  ///
+  /// ```motoko include=import
+  /// import Nat "mo:core/Nat";
+  ///
+  /// let sorted = [var 1, 3, 3, 3, 5];
+  /// assert sorted.lowerBound(3) == 1;
+  /// assert sorted.lowerBound(4) == 4;
+  /// assert sorted.lowerBound(6) == 5;
+  /// ```
+  ///
+  /// Runtime: O(log(size))
+  ///
+  /// Space: O(1)
+  ///
+  /// *Runtime and space assumes that `compare` runs in O(1) time and space.
+  public func lowerBound<T>(self : [var T], compare : (implicit : (T, T) -> Order.Order), element : T) : Nat {
+    var left = 0;
+    var right = self.size();
+    while (left < right) {
+      let mid = (left + right) / 2;
+      switch (compare(self[mid], element)) {
+        case (#less) left := mid + 1;
+        case _ right := mid
+      }
+    };
+    left
+  };
+
+  /// Returns the index of the first element in a sorted array that is greater than `element`,
+  /// or the size of the array if no element is greater.
+  ///
+  /// Of several elements equal to `element`, this is the index just after the last, where an
+  /// equal element would be inserted to come after them. So
+  /// `upperBound(element) - lowerBound(element)` is how many there are.
+  /// The array must be sorted in ascending order according to the `compare` function.
+  ///
+  /// ```motoko include=import
+  /// import Nat "mo:core/Nat";
+  ///
+  /// let sorted = [var 1, 3, 3, 3, 5];
+  /// assert sorted.upperBound(3) == 4;
+  /// assert sorted.upperBound(4) == 4;
+  /// assert sorted.upperBound(0) == 0;
+  /// ```
+  ///
+  /// Runtime: O(log(size))
+  ///
+  /// Space: O(1)
+  ///
+  /// *Runtime and space assumes that `compare` runs in O(1) time and space.
+  public func upperBound<T>(self : [var T], compare : (implicit : (T, T) -> Order.Order), element : T) : Nat {
+    var left = 0;
+    var right = self.size();
+    while (left < right) {
+      let mid = (left + right) / 2;
+      switch (compare(self[mid], element)) {
+        case (#greater) right := mid;
+        case _ left := mid + 1
+      }
+    };
+    left
   };
 
   /// Checks whether the mutable `array` is sorted according to the `compare` function.

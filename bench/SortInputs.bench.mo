@@ -13,7 +13,7 @@ module {
     let bench = Bench.Bench();
 
     bench.name("VarArray.sortInPlace by input");
-    bench.description("`VarArray.sortInPlace` with `Nat32.compare` on inputs of different shapes: random keys, already sorted, sorted with 10 random keys appended (a sorted array after a few additions), reversed, reversed with one larger key appended, the first 70%, 30%, 15% or 5% sorted and the rest random, 8 distinct keys, and all keys equal. Each cell sorts its own array, built before the measurement.");
+    bench.description("`VarArray.sortInPlace` with `Nat32.compare` on inputs of different shapes: random keys, already sorted, sorted with 10 random keys appended (a sorted array after a few additions), reversed, reversed with one larger key appended, the first 70%, 30%, 15% or 5% sorted and the rest random, 8 distinct keys, all keys equal, four sorted blocks one after another, a sorted array whose middle 10% is random, and a sorted array with one key in the middle changed. Each cell sorts its own array, built before the measurement.");
 
     let rows = [
       "random",
@@ -26,7 +26,10 @@ module {
       "15% sorted",
       "5% sorted",
       "8 distinct keys",
-      "all equal"
+      "all equal",
+      "4 sorted blocks",
+      "sorted, random middle 10%",
+      "sorted, 1 changed in the middle"
     ];
     let sizes = [1_000, 100_000];
     bench.rows(rows);
@@ -54,7 +57,12 @@ module {
         case 7 sortedPrefix(n, 15);
         case 8 sortedPrefix(n, 5);
         case 9 VarArray.tabulate(n, func _ = random(8));
-        case _ VarArray.repeat<Nat32>(7, n)
+        case 10 VarArray.repeat<Nat32>(7, n);
+        // four sorted lists one after another, as after concatenating them
+        case 11 VarArray.tabulate(n, func i = Nat32.fromIntWrap((i % (n / 4)) * 4 + (i * 4 / n)));
+        case 12 VarArray.tabulate(n, func i = if (i >= n * 45 / 100 and i < n * 55 / 100) random(size32.toNat64()) else Nat32.fromIntWrap(i));
+        // a sorted array after one key was updated in place
+        case _ VarArray.tabulate(n, func i = if (i == n / 2) Nat32.fromIntWrap(n / 4) else Nat32.fromIntWrap(i))
       }
     };
 

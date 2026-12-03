@@ -60,7 +60,8 @@ module {
       return Prim.Array_tabulate(nat(size), func i = dest[i])
     };
     let last = size -% 1;
-    var k : Nat32 = 0;
+    // the first pair, compared to choose the direction, is in the run
+    var k : Nat32 = 1;
     let descending = isLess(compare(array[1], array[0]));
     if (descending) {
       while (k < last and isLess(compare(array[nat(k +% 1)], array[nat(k)]))) k +%= 1;

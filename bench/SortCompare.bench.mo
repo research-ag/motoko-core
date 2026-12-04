@@ -18,7 +18,7 @@ module {
     let kinds = ["Nat32", "record field", "Text"];
     let shapes = ["random", "sorted", "sorted + few appended", "30% sorted", "4 sorted blocks"];
     let rows = kinds.flatMap(func kind = shapes.map(func shape = kind # ", " # shape).values());
-    let cols = ["12", "24", "1_000", "100_000"];
+    let cols = ["12 ×1000", "24 ×1000", "1_000", "100_000"];
     let sizes = [12, 24, 1_000, 100_000];
     let calls = [1_000, 1_000, 1, 1];
     bench.rows(rows);

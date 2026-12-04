@@ -1,19 +1,15 @@
-import Bench "mo:bench";
+import Bench "mo:bench-helper";
 
 import Array "../src/Array";
 import Nat "../src/Nat";
 import Nat32 "../src/Nat32";
 import Nat64 "../src/Nat64";
-import Runtime "../src/Runtime";
 import Text "../src/Text";
 import VarArray "../src/VarArray";
 
 module {
-  public func init() : Bench.Bench {
-    let bench = Bench.Bench();
-
-    bench.name("Sorting with compares of different cost");
-    bench.description("`VarArray.sortInPlace` with three compares of increasing cost, on the same keys in the same order: `Nat32.compare` on `Nat32` keys; `Nat.compare` on the `key` field of a record, as in a typical `func (a, b) = Nat.compare(a.key, b.key)`; and `Text.compare` on keys like `item-0004294967` (`item-` and 10 digits, so that their order is that of the numbers). Inputs: random keys; already sorted; sorted with a few random keys appended (2 at 12 and 24 elements, 10 from 1,000); the first 30% sorted and the rest random; and four sorted blocks one after another. The 12 and 24 columns each sort 1,000 different arrays of that size, the others one array. Each cell sorts its own arrays, built before the measurement.");
+  public func init() : Bench.V1 {
+    let description = "`VarArray.sortInPlace` with three compares of increasing cost, on the same keys in the same order: `Nat32.compare` on `Nat32` keys; `Nat.compare` on the `key` field of a record, as in a typical `func (a, b) = Nat.compare(a.key, b.key)`; and `Text.compare` on keys like `item-0004294967` (`item-` and 10 digits, so that their order is that of the numbers). Inputs: random keys; already sorted; sorted with a few random keys appended (2 at 12 and 24 elements, 10 from 1,000); the first 30% sorted and the rest random; and four sorted blocks one after another. The 12 and 24 columns each sort 1,000 different arrays of that size, the others one array. Each cell sorts its own arrays, built before the measurement.";
 
     let kinds = ["Nat32", "record field", "Text"];
     let shapes = ["random", "sorted", "sorted + few appended", "30% sorted", "4 sorted blocks"];
@@ -21,8 +17,6 @@ module {
     let cols = ["12 ×1000", "24 ×1000", "1_000", "100_000"];
     let sizes = [12, 24, 1_000, 100_000];
     let calls = [1_000, 1_000, 1, 1];
-    bench.rows(rows);
-    bench.cols(cols);
 
     var state : Nat64 = 0x5f5f5f5f5f5f5f5f;
     func next() : Nat32 {
@@ -67,10 +61,9 @@ module {
 
     func byKey(a : Record, b : Record) : { #less; #equal; #greater } = Nat.compare(a.key, b.key);
 
-    bench.runner(
-      func(row, col) {
-        let ?r = rows.indexOf(row) else Runtime.unreachable();
-        let ?c = cols.indexOf(col) else Runtime.unreachable();
+    Bench.V1(
+      { name = "Sorting with compares of different cost"; description; rows; cols },
+      func(r, c) {
         let s = r % shapes.size();
         // one loop per kind, so that every row pays the same loop overhead
         switch (r / shapes.size()) {
@@ -79,8 +72,6 @@ module {
           case _ for (a in texts[s][c].values()) a.sortInPlace(Text.compare)
         }
       }
-    );
-
-    bench
+    )
   }
 }

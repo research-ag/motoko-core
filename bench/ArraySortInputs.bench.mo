@@ -1,32 +1,28 @@
-import Bench "mo:bench";
+import Bench "mo:bench-helper";
 
 import Array "../src/Array";
 import Nat "../src/Nat";
 import Nat32 "../src/Nat32";
 import Nat64 "../src/Nat64";
 import Random "../src/Random";
-import Runtime "../src/Runtime";
-import Text "../src/Text";
 
 module {
-  public func init() : Bench.Bench {
-    let bench = Bench.Bench();
-
-    bench.name("Array.sort by input");
-    bench.description("`Array.sort` on records `{ key : Nat; id : Nat }` with `func (a, b) = Nat.compare(a.key, b.key)`, on inputs of different shapes: random keys, already sorted, reversed, descending with ties (so not strictly), reversed with one larger key appended, sorted with one smaller key appended, and sorted with 10 random keys appended. The input is immutable, so it is built once, before the measurement.");
-
-    let rows = [
-      "random",
-      "sorted",
-      "reversed",
-      "descending with ties",
-      "reversed + 1 larger",
-      "sorted + 1 smaller",
-      "sorted + 10 random appended"
-    ];
+  public func init() : Bench.V1 {
+    let schema : Bench.Schema = {
+      name = "Array.sort by input";
+      description = "`Array.sort` on records `{ key : Nat; id : Nat }` with `func (a, b) = Nat.compare(a.key, b.key)`, on inputs of different shapes: random keys, already sorted, reversed, descending with ties (so not strictly), reversed with one larger key appended, sorted with one smaller key appended, and sorted with 10 random keys appended. The input is immutable, so it is built once, before the measurement.";
+      rows = [
+        "random",
+        "sorted",
+        "reversed",
+        "descending with ties",
+        "reversed + 1 larger",
+        "sorted + 1 smaller",
+        "sorted + 10 random appended"
+      ];
+      cols = ["1_000", "100_000"]
+    };
     let sizes = [1_000, 100_000];
-    bench.rows(rows);
-    bench.cols(["1_000", "100_000"]);
 
     // The elements are records sorted by a field, as most callers sort:
     // moving one stores a pointer, and compare reads the field of each.
@@ -49,20 +45,8 @@ module {
       }
     };
 
-    let inputs = Array.tabulate(rows.size(), func row = sizes.map(func n = input(row, n).mapEntries(func(k, i) = { key = k.toNat(); id = i })));
+    let inputs = Array.tabulate(schema.rows.size(), func row = sizes.map(func n = input(row, n).mapEntries(func(k, i) = { key = k.toNat(); id = i })));
 
-    bench.runner(
-      func(row, col) {
-        let ?r = rows.indexOf(row) else Runtime.unreachable();
-        let c = switch col {
-          case "1_000" 0;
-          case "100_000" 1;
-          case _ Runtime.unreachable()
-        };
-        ignore inputs[r][c].sort(byKey)
-      }
-    );
-
-    bench
+    Bench.V1(schema, func(r, c) = ignore inputs[r][c].sort(byKey))
   }
 }

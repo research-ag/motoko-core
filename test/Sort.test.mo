@@ -217,7 +217,7 @@ suite(
         for (n in sizes.values()) {
           let context = "size " # n.toText();
           checkAllSorts(context # " ascending", Array.tabulate(n, func i = i));
-          checkAllSorts(context # " descending", Array.tabulate(n, func i = n - i));
+          checkAllSorts(context # " descending", Array.tabulate(n, func i = (n - i : Nat)));
           checkAllSorts(context # " all equal", Array.repeat(5, n));
           checkAllSorts(context # " sawtooth", Array.tabulate(n, func i = i % 7));
           checkAllSorts(context # " two keys", Array.tabulate(n, func _ = random.below(2)));
@@ -230,7 +230,7 @@ suite(
               checkAllSorts(context # " sorted + " # added.toText() # " added", Array.tabulate(n, func i = if (i + added < n) i / 3 else random.below(n / 3 + 1)))
             }
           };
-          checkAllSorts(context # " descending, then ascending", Array.tabulate(n, func i = if (i < n / 2) n - i else i));
+          checkAllSorts(context # " descending, then ascending", Array.tabulate(n, func i = if (i < n / 2) (n - i : Nat) else i));
           // runs anywhere: sorted blocks of 2, 3 and 7 with keys that tie
           // across blocks, ascending and strictly descending runs of 40 and
           // 100, and a sorted array with a few random keys in the middle
@@ -239,19 +239,19 @@ suite(
           };
           for (run in [40, 100].values()) {
             checkAllSorts(context # " ascending runs of " # run.toText(), Array.tabulate(n, func i = (i % run) / 2));
-            checkAllSorts(context # " descending runs of " # run.toText(), Array.tabulate(n, func i = run - i % run + (i / run) % 3))
+            checkAllSorts(context # " descending runs of " # run.toText(), Array.tabulate(n, func i = (run - i % run : Nat) + (i / run) % 3))
           };
           checkAllSorts(context # " sorted with keys inserted in the middle", Array.tabulate(n, func i = if (i % 97 == 50) random.below(n + 1) else i));
           // a sorted or strictly descending prefix around the length from
           // which sortInPlace keeps it (more than 8 and at least n / 8),
           // then random keys that tie with the prefix
-          if (n >= 16) for (p in [9, n / 16, n / 8 - 1, n / 8, n / 8 + 1, n / 4, n / 3, n / 2 - 1].values()) {
+          if (n >= 16) for (p in [9, n / 16, (n / 8 - 1 : Nat), n / 8, n / 8 + 1, n / 4, n / 3, (n / 2 - 1 : Nat)].values()) {
             if (p < n) {
               checkAllSorts(context # " ascending prefix of " # p.toText(), Array.tabulate(n, func i = if (i < p) i / 3 else random.below(p / 3 + 1)));
-              checkAllSorts(context # " descending prefix of " # p.toText(), Array.tabulate(n, func i = if (i < p) p - i else random.below(p + 2)))
+              checkAllSorts(context # " descending prefix of " # p.toText(), Array.tabulate(n, func i = if (i < p) (p - i : Nat) else random.below(p + 2)))
             }
           };
-          checkAllSorts(context # " descending, then one larger", Array.tabulate(n, func i = if (i + 1 < n) n - i else n + 1))
+          checkAllSorts(context # " descending, then one larger", Array.tabulate(n, func i = if (i + 1 < n) (n - i : Nat) else n + 1))
         }
       }
     )

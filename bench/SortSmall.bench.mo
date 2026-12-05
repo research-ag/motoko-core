@@ -5,7 +5,6 @@ import Nat "../src/Nat";
 import Nat32 "../src/Nat32";
 import Nat64 "../src/Nat64";
 import Runtime "../src/Runtime";
-import Text "../src/Text";
 import VarArray "../src/VarArray";
 
 module {

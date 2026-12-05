@@ -14,7 +14,6 @@
 /// ```
 
 import Order "Order";
-import VarArray "VarArray";
 import Option "Option";
 import Types "Types";
 import Prim "mo:⛔";

@@ -21,7 +21,6 @@ import Prim "mo:⛔";
 import MergeSort "internal/MergeSort";
 
 module {
-  let nat = Prim.nat32ToNat;
 
   /// Creates an empty mutable array (equivalent to `[var]`).
   ///

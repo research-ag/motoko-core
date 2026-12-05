@@ -1,6 +1,7 @@
 // The sort behind every sorting function of the library. VarArray.sortInPlace
-// calls sortInPlace and Array.sort calls sortArray; VarArray.sort, List.sort,
-// List.sortInPlace and Iter.sort go through VarArray.sortInPlace.
+// and Iter.sort call sortInPlace, and Array.sort calls sortArray;
+// VarArray.sort, List.sort and List.sortInPlace go through
+// VarArray.sortInPlace.
 //
 // The sort is stable: elements that compare as equal keep their order. It
 // makes O(n log n) comparisons on any input, and n - 1 on a sorted array of
@@ -50,10 +51,11 @@ module {
   // on a small array that is a large share of the cost.
   let noScanSize : Nat32 = 16;
 
-  // Sorts a mutable array in place: insertion sort up to 8 elements, the
-  // merge sort alone up to noScanSize, naturalSort above.
-  public func sortInPlace<T>(array : [var T], compare : (T, T) -> Order.Order) {
-    let size = Prim.natToNat32(array.size());
+  // Sorts array[0, size) in place and leaves the rest of the array as it is:
+  // insertion sort up to 8 elements, the merge sort alone up to noScanSize,
+  // naturalSort above. Iter.sort passes the number of elements it collected
+  // into an array that can be larger.
+  public func sortInPlace<T>(array : [var T], size : Nat32, compare : (T, T) -> Order.Order) {
     if (size <= 1) return;
     if (size <= 8) {
       InsertionSort.insertionSortSmall(array, array, compare, 0 : Nat32, size);
@@ -65,7 +67,7 @@ module {
       return
     };
 
-    naturalSort(array, compare, 0 : Nat32)
+    naturalSort(array, size, compare, 0 : Nat32)
   };
 
   // Sorts an immutable array into a new one. Up to noScanSize elements, it
@@ -119,18 +121,18 @@ module {
       dest[nat(i)] := array[nat(i)];
       i +%= 1
     };
-    naturalSort(dest, compare, k +% 1);
+    naturalSort(dest, size, compare, k +% 1);
     Prim.Array_tabulate(nat(size), func i = dest[i])
   };
 
-  // Sorts an array of more than noScanSize elements in place, using the runs
-  // already in it. `firstRun` is the length of a non-decreasing run known to
-  // be at the start, or 0 if none is known.
+  // Sorts array[0, size), of more than noScanSize elements, in place, using
+  // the runs already in it. `firstRun` is the length of a non-decreasing run
+  // known to be at the start, or 0 if none is known.
   //
   // A run is a stretch of the array that is non-decreasing, or strictly
-  // decreasing; a long decreasing run is reversed in place. It must be strictly
-  // decreasing, because reversing a run with equal elements would change
-  // their order and the sort would not be stable.
+  // decreasing; a long decreasing run is reversed in place. It must be
+  // strictly decreasing, because reversing a run with equal elements would
+  // change their order and the sort would not be stable.
   //
   // Only long runs are kept: at least `longRun` elements, which is an eighth
   // of the array but at least 32. Merging a short run with the rest costs
@@ -147,8 +149,7 @@ module {
   //    single stretch is the whole array.
   // 3. Merge neighbouring pieces in pairs, round after round, until one
   //    sorted piece is left.
-  func naturalSort<T>(array : [var T], compare : (T, T) -> Order.Order, firstRun : Nat32) {
-    let size = Prim.natToNat32(array.size());
+  func naturalSort<T>(array : [var T], size : Nat32, compare : (T, T) -> Order.Order, firstRun : Nat32) {
     let longRun : Nat32 = if (size < 64) 9 else if (size / 8 > 32) size / 8 else 32;
 
     // the run at the start, checked before anything is allocated

@@ -227,7 +227,7 @@ module {
   /// Space: O(size), or O(k) when that run is at least half the array.
   /// *Runtime and space assumes that `compare` runs in O(1) time and space.
   public func sortInPlace<T>(self : [var T], compare : (implicit : (T, T) -> Order.Order)) : () {
-    MergeSort.sortInPlace(self, compare)
+    MergeSort.sortInPlace(self, Prim.natToNat32(self.size()), compare)
   };
 
   /// Creates a new mutable array by reversing the order of elements in `array`.

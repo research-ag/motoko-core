@@ -22,6 +22,7 @@ import Order "../src/Order";
 import Runtime "../src/Runtime";
 import VarArray "../src/VarArray";
 import InsertionSort "../src/internal/InsertionSort";
+import MergeSort "../src/internal/MergeSort";
 import { test; suite } "mo:test";
 
 type E = (Nat, Nat);
@@ -80,6 +81,18 @@ func checkAllSorts(context : Text, keys : [Nat]) {
   let inPlace = input.toVarArray<E>();
   inPlace.sortInPlace(byKey);
   checkStableSort(context # ", VarArray.sortInPlace", input, inPlace.toArray());
+
+  // MergeSort.sortInPlace sorts a prefix, as Iter.sort uses it, and must not
+  // touch the rest: the elements after it have the smallest key, so a sort
+  // that reached them would move them
+  let n = input.size();
+  let sentinel : E = (0, n);
+  let prefix = VarArray.tabulate<E>(n + 3, func i = if (i < n) input[i] else sentinel);
+  MergeSort.sortInPlace(prefix, n.toNat32(), byKey);
+  checkStableSort(context # ", MergeSort.sortInPlace of a prefix", input, Array.tabulate(n, func i = prefix[i]));
+  if (prefix[n] != sentinel or prefix[n + 1] != sentinel or prefix[n + 2] != sentinel) {
+    Runtime.trap(context # ", MergeSort.sortInPlace wrote past the prefix")
+  };
 
   let source = input.toVarArray<E>();
   let sorted = source.sort(byKey);
@@ -259,9 +272,62 @@ test(
       let a = input.toVarArray<E>();
       a.sortInPlace(coin);
       checkPermutation("VarArray.sortInPlace, size " # n.toText(), input, a.toArray());
+      checkPermutation("Array.sort, size " # n.toText(), input, input.sort(coin));
+      checkPermutation("VarArray.sort, size " # n.toText(), input, input.toVarArray<E>().sort(coin).toArray());
+      checkPermutation("Iter.sort, size " # n.toText(), input, input.values().sort(coin).toArray());
       let list = List.fromArray<E>(input);
       list.sortInPlace(coin);
       checkPermutation("List.sortInPlace, size " # n.toText(), input, list.toArray())
+    }
+  }
+);
+
+test(
+  "a compare that turns inconsistent after the scan still returns a permutation",
+  func() {
+    // Each input has a long run, so the scan keeps it: the first three
+    // quarters ascending, or strictly descending, or a run over the middle
+    // half between two scrambled quarters. After `honest` calls the compare
+    // answers at random, in the scan, the sort of the stretches or the
+    // merges, depending on `honest`.
+    let random = Random(13);
+    var honest = 0;
+    func late(a : E, b : E) : Order.Order {
+      if (honest > 0) {
+        honest -= 1;
+        return byKey(a, b)
+      };
+      switch (random.below(3)) {
+        case 0 #less;
+        case 1 #equal;
+        case _ #greater
+      }
+    };
+    func key(shape : Text, n : Nat, i : Nat) : Nat {
+      let q = n * 3 / 4;
+      switch shape {
+        case "ascending" if (i >= q) n + q - i else i;
+        case "descending" if (i >= q) n + q - i else n - i;
+        case _ if (i < n / 4 or i >= q) (i * 7919) % n else i
+      }
+    };
+    for (n in Nat.range(17, 200)) {
+      for (shape in ["ascending", "descending", "middle run"].values()) {
+        let source = withIds(Array.tabulate(n, func i = key(shape, n, i)));
+        for (calls in [n / 2, n, 2 * n].values()) {
+          let context = ", size " # n.toText() # ", " # shape # ", honest for " # calls.toText();
+          honest := calls;
+          let a = source.toVarArray<E>();
+          a.sortInPlace(late);
+          checkPermutation("VarArray.sortInPlace" # context, source, a.toArray());
+          honest := calls;
+          checkPermutation("Array.sort" # context, source, source.sort(late));
+          honest := calls;
+          checkPermutation("VarArray.sort" # context, source, source.toVarArray<E>().sort(late).toArray());
+          honest := calls;
+          checkPermutation("Iter.sort" # context, source, source.values().sort(late).toArray())
+        }
+      }
     }
   }
 );

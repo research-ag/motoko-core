@@ -11,7 +11,7 @@
 //
 // The small sizes are exhaustive, because sortInPlace sorts up to 8
 // elements, and the halves of merge sort, with unrolled insertion sorts in
-// src/internal/SortHelper.mo, one case per length.
+// src/internal/InsertionSort.mo, one case per length.
 
 import Array "../src/Array";
 import Iter "../src/Iter";
@@ -21,7 +21,7 @@ import Nat64 "../src/Nat64";
 import Order "../src/Order";
 import Runtime "../src/Runtime";
 import VarArray "../src/VarArray";
-import SortHelper "../src/internal/SortHelper";
+import InsertionSort "../src/internal/InsertionSort";
 import { test; suite } "mo:test";
 
 type E = (Nat, Nat);
@@ -144,7 +144,7 @@ func checkInsertionSorts(keys : [Nat]) {
 
   // in place, at position 2 of an array with two sentinels on each side
   let a = VarArray.tabulate<E>(n + 4, func i = if (i < 2 or i >= n + 2) sentinel else input[i - 2]);
-  SortHelper.insertionSortSmall(a, a, byKey, 2 : Nat32, len);
+  InsertionSort.insertionSortSmall(a, a, byKey, 2 : Nat32, len);
   checkStableSort("insertionSortSmall " # debug_show keys, input, Array.tabulate(n, func i = a[i + 2]));
   if (a[0] != sentinel or a[1] != sentinel or a[n + 2] != sentinel or a[n + 3] != sentinel) {
     Runtime.trap("insertionSortSmall " # debug_show keys # " wrote outside its range")
@@ -153,7 +153,7 @@ func checkInsertionSorts(keys : [Nat]) {
   // moved from position 1 of `from` to position 3 of `to`
   let from = VarArray.tabulate<E>(n + 2, func i = if (i < 1 or i >= n + 1) sentinel else input[i - 1]);
   let to = VarArray.repeat<E>(sentinel, n + 5);
-  SortHelper.insertionSortSmallMove(from, to, byKey, 1 : Nat32, len, 3 : Nat32);
+  InsertionSort.insertionSortSmallMove(from, to, byKey, 1 : Nat32, len, 3 : Nat32);
   checkStableSort("insertionSortSmallMove " # debug_show keys, input, Array.tabulate(n, func i = to[i + 3]));
   for (i in Nat.range(0, n + 5)) {
     if ((i < 3 or i >= n + 3) and to[i] != sentinel) Runtime.trap("insertionSortSmallMove " # debug_show keys # " wrote outside its range")

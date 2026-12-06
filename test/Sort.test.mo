@@ -38,6 +38,13 @@ class Random(seed : Nat64) {
 
 func byKey(a : E, b : E) : Order.Order = Nat.compare(a.0, b.0);
 
+/// byKey that counts its calls in `calls`.
+var calls = 0;
+func counted(a : E, b : E) : Order.Order {
+  calls += 1;
+  Nat.compare(a.0, b.0)
+};
+
 func show(xs : [E]) : Text = debug_show xs;
 
 /// `keys` with ids: [(keys[0], 0), (keys[1], 1), ...]
@@ -74,13 +81,23 @@ func checkPermutation(context : Text, input : [E], output : [E]) {
 };
 
 /// Every entry point that sorts: each must return the stable sort, and
-/// the copying ones must leave their input unchanged.
+/// the copying ones must leave their input unchanged. All but Array.sort
+/// run VarArray.sortInPlace's sort on the same elements, so they must also
+/// make the same number of comparisons: Iter.sort sorts a prefix of a
+/// larger array, and that must not change what the sort does.
 func checkAllSorts(context : Text, keys : [Nat]) {
   let input = withIds(keys);
 
   let inPlace = input.toVarArray<E>();
-  inPlace.sortInPlace(byKey);
+  calls := 0;
+  inPlace.sortInPlace(counted);
+  let expectedCalls = calls;
   checkStableSort(context # ", VarArray.sortInPlace", input, inPlace.toArray());
+  func checkCalls(name : Text) {
+    if (calls != expectedCalls) {
+      Runtime.trap(context # ", " # name # " made " # calls.toText() # " comparisons, VarArray.sortInPlace " # expectedCalls.toText())
+    }
+  };
 
   // MergeSort.sortInPlace sorts a prefix, as Iter.sort uses it, and must not
   // touch the rest: the elements after it have the smallest key, so a sort
@@ -88,24 +105,36 @@ func checkAllSorts(context : Text, keys : [Nat]) {
   let n = input.size();
   let sentinel : E = (0, n);
   let prefix = VarArray.tabulate<E>(n + 3, func i = if (i < n) input[i] else sentinel);
-  MergeSort.sortInPlace(prefix, n.toNat32(), byKey);
+  calls := 0;
+  MergeSort.sortInPlace(prefix, n.toNat32(), counted);
+  checkCalls("MergeSort.sortInPlace of a prefix");
   checkStableSort(context # ", MergeSort.sortInPlace of a prefix", input, Array.tabulate(n, func i = prefix[i]));
   if (prefix[n] != sentinel or prefix[n + 1] != sentinel or prefix[n + 2] != sentinel) {
     Runtime.trap(context # ", MergeSort.sortInPlace wrote past the prefix")
   };
 
   let source = input.toVarArray<E>();
-  let sorted = source.sort(byKey);
+  calls := 0;
+  let sorted = source.sort(counted);
+  checkCalls("VarArray.sort");
   checkStableSort(context # ", VarArray.sort", input, sorted.toArray());
   if (source.toArray() != input) Runtime.trap(context # ", VarArray.sort changed its input");
 
   checkStableSort(context # ", Array.sort", input, input.sort(byKey));
-  checkStableSort(context # ", Iter.sort", input, input.values().sort(byKey).toArray());
+  calls := 0;
+  let fromIter = input.values().sort(counted).toArray();
+  checkCalls("Iter.sort");
+  checkStableSort(context # ", Iter.sort", input, fromIter);
 
   let list = List.fromArray<E>(input);
-  checkStableSort(context # ", List.sort", input, list.sort(byKey).toArray());
+  calls := 0;
+  let sortedList = list.sort(counted);
+  checkCalls("List.sort");
+  checkStableSort(context # ", List.sort", input, sortedList.toArray());
   if (list.toArray() != input) Runtime.trap(context # ", List.sort changed its input");
-  list.sortInPlace(byKey);
+  calls := 0;
+  list.sortInPlace(counted);
+  checkCalls("List.sortInPlace");
   checkStableSort(context # ", List.sortInPlace", input, list.toArray())
 };
 
@@ -252,6 +281,81 @@ suite(
             }
           };
           checkAllSorts(context # " descending, then one larger", Array.tabulate(n, func i = if (i + 1 < n) (n - i : Nat) else n + 1))
+        }
+      }
+    )
+  }
+);
+
+// The sorts must use the order already in their input: these tests count
+// comparisons. checkAllSorts already checks that Iter.sort, VarArray.sort
+// and the List sorts make as many as VarArray.sortInPlace, so only
+// VarArray.sortInPlace and Array.sort are counted here.
+suite(
+  "comparisons",
+  func() {
+    func count(sort : ((E, E) -> Order.Order) -> ()) : Nat {
+      calls := 0;
+      sort(counted);
+      calls
+    };
+    func inPlace(keys : [Nat]) : Nat {
+      let a = withIds(keys).toVarArray<E>();
+      count(func c = a.sortInPlace(c))
+    };
+    func array(keys : [Nat]) : Nat {
+      let a = withIds(keys);
+      count(func c = ignore a.sort(c))
+    };
+    func log2(n : Nat) : Nat {
+      // the smallest l with 2 ** l >= n
+      var l = 0;
+      while (2 ** l < n) l += 1;
+      l
+    };
+
+    test(
+      "a sorted, all-equal or strictly descending array of more than 16 elements costs n - 1",
+      func() {
+        let sizes = Array.tabulate(284, func i = i + 17).concat([511, 512, 513, 1000, 4096]);
+        for (n in sizes.values()) {
+          for ((shape, keys) in [("sorted", Array.tabulate(n, func i = i / 2)), ("all equal", Array.repeat(5, n)), ("strictly descending", Array.tabulate(n, func i = (n - i : Nat)))].values()) {
+            for ((name, result) in [("VarArray.sortInPlace", inPlace(keys)), ("Array.sort", array(keys))].values()) {
+              if (result != (n - 1 : Nat)) Runtime.trap(name # ", " # shape # ", size " # n.toText() # ": " # result.toText() # " comparisons")
+            }
+          }
+        }
+      }
+    );
+
+    test(
+      "long runs are kept: the comparisons stay within the scan, the sort of the rest and the merges",
+      func() {
+        // With k elements outside the kept runs and p pieces in all, the
+        // sort makes at most n - 1 comparisons to find the runs, at most
+        // k * (log2(k) + 1) to sort the rest, and at most n per round of
+        // merges, of which there are log2(p). A random array of 1,000
+        // elements takes about 9,100, of 4,096 about 45,800.
+        let random = Random(5);
+        for (n in [1000, 4096].values()) {
+          let m = n / 8;
+          // (shape, keys, k, p)
+          let shapes : [(Text, [Nat], Nat, Nat)] = [
+            ("sorted + 10 appended", Array.tabulate(n, func i = if (i + 10 < n) i else random.below(n)), 10, 2),
+            ("sorted, 1 changed in the middle", Array.tabulate(n, func i = if (i == n / 2) random.below(n) else i), 1, 3),
+            ("4 sorted blocks", Array.tabulate(n, func i = i % (n / 4)), 0, 4),
+            ("strictly descending, then ascending", Array.tabulate(n, func i = if (i < n / 2) (n - i : Nat) else i), 0, 2),
+            ("3/4 sorted, then random", Array.tabulate(n, func i = if (i < n * 3 / 4) i else random.below(n)), n / 4, 2),
+            // the scan jumps into the run and sorts fewer than m / 2 of
+            // its elements with the random ones
+            ("random 1/8, then sorted", Array.tabulate(n, func i = if (i < m) random.below(n) else i), m + m / 2, 2)
+          ];
+          for ((shape, keys, k, p) in shapes.values()) {
+            let bound = (n - 1 : Nat) + k * (log2(k) + 1) + n * log2(p);
+            for ((name, result) in [("VarArray.sortInPlace", inPlace(keys)), ("Array.sort", array(keys))].values()) {
+              if (result > bound) Runtime.trap(name # ", " # shape # ", size " # n.toText() # ": " # result.toText() # " comparisons, more than " # bound.toText())
+            }
+          }
         }
       }
     )

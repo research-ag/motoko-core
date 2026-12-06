@@ -1,40 +1,36 @@
-import Bench "mo:bench";
+import Bench "mo:bench-helper";
 
 import Array "../src/Array";
 import Nat "../src/Nat";
 import Nat32 "../src/Nat32";
 import Nat64 "../src/Nat64";
 import Random "../src/Random";
-import Runtime "../src/Runtime";
-import Text "../src/Text";
 import VarArray "../src/VarArray";
 
 module {
-  public func init() : Bench.Bench {
-    let bench = Bench.Bench();
-
-    bench.name("VarArray.sortInPlace by input");
-    bench.description("`VarArray.sortInPlace` on records `{ key : Nat; id : Nat }` with `func (a, b) = Nat.compare(a.key, b.key)`, on inputs of different shapes: random keys, already sorted, sorted with 10 random keys appended (a sorted array after a few additions), reversed, reversed with one larger key appended, the first 70%, 30%, 15% or 5% sorted and the rest random, 8 distinct keys, all keys equal, four sorted blocks one after another, a sorted array whose middle 10% is random, and a sorted array with one key in the middle changed. Each cell sorts its own array, built before the measurement.");
-
-    let rows = [
-      "random",
-      "sorted",
-      "sorted + 10 appended",
-      "reversed",
-      "reversed + 1 larger",
-      "70% sorted",
-      "30% sorted",
-      "15% sorted",
-      "5% sorted",
-      "8 distinct keys",
-      "all equal",
-      "4 sorted blocks",
-      "sorted, random middle 10%",
-      "sorted, 1 changed in the middle"
-    ];
+  public func init() : Bench.V1 {
+    let schema : Bench.Schema = {
+      name = "VarArray.sortInPlace by input";
+      description = "`VarArray.sortInPlace` on records `{ key : Nat; id : Nat }` with `func (a, b) = Nat.compare(a.key, b.key)`, on inputs of different shapes: random keys, already sorted, sorted with 10 random keys appended (a sorted array after a few additions), reversed, reversed with one larger key appended, the first 70%, 30%, 15% or 5% sorted and the rest random, 8 distinct keys, all keys equal, four sorted blocks one after another, a sorted array whose middle 10% is random, and a sorted array with one key in the middle changed. Each cell sorts its own array, built before the measurement.";
+      rows = [
+        "random",
+        "sorted",
+        "sorted + 10 appended",
+        "reversed",
+        "reversed + 1 larger",
+        "70% sorted",
+        "30% sorted",
+        "15% sorted",
+        "5% sorted",
+        "8 distinct keys",
+        "all equal",
+        "4 sorted blocks",
+        "sorted, random middle 10%",
+        "sorted, 1 changed in the middle"
+      ];
+      cols = ["1_000", "100_000"]
+    };
     let sizes = [1_000, 100_000];
-    bench.rows(rows);
-    bench.cols(["1_000", "100_000"]);
 
     // The elements are records sorted by a field, as most callers sort:
     // moving one stores a pointer, and compare reads the field of each.
@@ -73,20 +69,8 @@ module {
     };
 
     // one array per cell, sorted in place by that cell only
-    let inputs = Array.tabulate(rows.size(), func row = sizes.map(func n = input(row, n).mapEntries<Nat32, Record>(func(k, i) = { key = k.toNat(); id = i })));
+    let inputs = Array.tabulate(schema.rows.size(), func row = sizes.map(func n = input(row, n).mapEntries<Nat32, Record>(func(k, i) = { key = k.toNat(); id = i })));
 
-    bench.runner(
-      func(row, col) {
-        let ?r = rows.indexOf(row) else Runtime.unreachable();
-        let c = switch col {
-          case "1_000" 0;
-          case "100_000" 1;
-          case _ Runtime.unreachable()
-        };
-        inputs[r][c].sortInPlace(byKey)
-      }
-    );
-
-    bench
+    Bench.V1(schema, func(r, c) = inputs[r][c].sortInPlace(byKey))
   }
 }

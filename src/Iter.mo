@@ -30,12 +30,12 @@
 /// - combined using `concat`.
 
 import Prim "mo:prim";
+import MergeSort "internal/MergeSort";
 
 import Array "Array";
 import Order "Order";
 import Runtime "Runtime";
 import Types "Types";
-import VarArray "VarArray";
 
 module {
 
@@ -798,10 +798,61 @@ module {
   };
 
   /// Sorted iterator.  Will iterate over *all* elements to sort them, necessarily.
+  /// Sort is deterministic and stable.
+  ///
+  /// ```motoko include=import
+  /// import Nat "mo:core/Nat";
+  ///
+  /// let sorted = [3, 1, 2].values().sort();
+  /// assert sorted.toArray() == [1, 2, 3];
+  /// ```
+  ///
+  /// Runtime: O(size * log(size)). Elements that are already sorted, or in strictly descending
+  /// order, take O(size); long sorted or strictly descending runs are kept as
+  /// `VarArray.sortInPlace` keeps them.
+  ///
+  /// Space: O(size)
+  ///
+  /// *Runtime and space assumes that `compare` runs in O(1) time and space.
   public func sort<T>(self : Iter<T>, compare : (implicit : (T, T) -> Order.Order)) : Iter<T> {
-    let array = toVarArray(self);
-    array.sortInPlace(compare);
-    fromVarArray(array)
+    // Collects the elements into a mutable array that doubles its capacity,
+    // then sorts the collected elements in place, in that array: fewer
+    // instructions and less memory than toVarArray, which links a node per
+    // element and then copies twice. The iterator keeps the whole array,
+    // which may be up to twice as large as the number of elements.
+    let ?firstValue = self.next() else return empty();
+    var buffer = Prim.Array_init(16, firstValue);
+    var count = 1;
+    for (value in self) {
+      if (count == buffer.size()) {
+        let old = buffer;
+        buffer := Prim.Array_init(2 * count, firstValue);
+        var i = 0;
+        while (i < count) {
+          buffer[i] := old[i];
+          i += 1
+        }
+      };
+      buffer[count] := value;
+      count += 1
+    };
+    MergeSort.sortInPlace(buffer, Prim.natToNat32(count), compare);
+    if (count == buffer.size()) buffer.values() else prefixValues(buffer, count)
+  };
+
+  // An iterator over the first `size` elements of `array`. It is a separate
+  // function, so that Iter.sort pays nothing for it when the elements fill
+  // the array.
+  func prefixValues<T>(array : [var T], size : Nat) : Iter<T> {
+    var i = 0;
+    object {
+      public func next() : ?T {
+        if (i == size) return null;
+        let value = array[i];
+        i += 1;
+        ?value
+      }
+    }
   };
 
   /// Creates an iterator that produces a given item a specified number of times.

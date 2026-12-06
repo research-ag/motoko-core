@@ -1270,7 +1270,9 @@ module {
   /// assert list.toArray() == [1, 2, 3];
   /// ```
   ///
-  /// Runtime: O(size * log(size))
+  /// Runtime: O(size * log(size)). A list that is already sorted, or in strictly descending
+  /// order, takes O(size); long sorted or strictly descending runs are kept as
+  /// `VarArray.sortInPlace` keeps them.
   ///
   /// Space: O(size)
   ///
@@ -1321,7 +1323,9 @@ module {
   /// assert sorted.toArray() == [1, 2, 3];
   /// ```
   ///
-  /// Runtime: O(size * log(size))
+  /// Runtime: O(size * log(size)). A list that is already sorted, or in strictly descending
+  /// order, takes O(size); long sorted or strictly descending runs are kept as
+  /// `VarArray.sortInPlace` keeps them.
   ///
   /// Space: O(size)
   ///
@@ -1363,9 +1367,9 @@ module {
       var j = 0;
       while (j < sz) {
         switch (db[j]) {
-          case (?x) switch (compare(x, prev)) {
-            case (#greater or #equal) prev := x;
-            case (#less) return false
+          case (?x) switch (compare(prev, x)) {
+            case (#greater) return false;
+            case _ prev := x
           };
           case null return true
         };

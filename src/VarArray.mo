@@ -219,11 +219,13 @@ module {
   /// assert array.equal([var 2, 4, 6], Nat.equal);
   /// ```
   /// Runtime: O(size * log(size)). An array that is already sorted, or in strictly descending
-  /// order, takes O(size). One that starts with a sorted or strictly descending run of at least
-  /// `size / 8` elements, followed by `k` other elements, as after adding elements to a sorted
-  /// array, takes O(size + k * log(k)).
+  /// order, takes O(size). Long sorted or strictly descending runs are kept as they are: from 64
+  /// elements on, runs of at least `max(32, size / 8)` elements anywhere in the array, and below
+  /// 64 elements a run of at least 9 at the start. With `k` elements outside the kept runs, as
+  /// after adding elements to a sorted array or concatenating sorted arrays, the sort takes
+  /// O(size + k * log(k)).
   ///
-  /// Space: O(size), or O(k) when that run is at least half the array.
+  /// Space: O(size), or O(k) when all but `k` elements are one kept run.
   /// *Runtime and space assumes that `compare` runs in O(1) time and space.
   public func sortInPlace<T>(self : [var T], compare : (implicit : (T, T) -> Order.Order)) : () {
     MergeSort.sortInPlace(self, Prim.natToNat32(self.size()), compare)

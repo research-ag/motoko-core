@@ -226,7 +226,9 @@ module {
   /// assert sorted == [2, 4, 6];
   /// ```
   /// Runtime: O(size * log(size)). An array of more than 16 elements that is already sorted is
-  /// returned as it is, in O(size); one in strictly descending order takes O(size).
+  /// returned as it is, in O(size); one in strictly descending order takes O(size). Long sorted
+  /// or strictly descending runs are kept as `VarArray.sortInPlace` keeps them: with `k` elements
+  /// outside them, the sort takes O(size + k * log(k)).
   ///
   /// Space: O(size), or O(1) for an array of more than 16 elements that is already sorted.
   /// *Runtime and space assumes that `compare` runs in O(1) time and space.

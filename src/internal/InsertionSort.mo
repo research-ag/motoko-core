@@ -1288,7 +1288,7 @@ module {
         dest[nat(offset +% 6)] := t6;
         dest[nat(offset +% 7)] := t7
       };
-      case (_) Runtime.trap("insertionSortSmall for len > 8 is not implemented.")
+      case (_) Runtime.trap("insertionSortSmallMove for len > 8 is not implemented.")
     }
   }
 }

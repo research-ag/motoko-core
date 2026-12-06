@@ -141,9 +141,9 @@ module {
   // the array is then sorted and merged with it.
   //
   // From 64 elements on, the sort works in three steps:
-  // 1. Split the array into kept runs and the stretches between them, at
-  //    most 17 pieces in all: once there are 16, the rest of the array is
-  //    the last stretch.
+  // 1. Split the array into kept runs and the stretches between them. At
+  //    most 8 runs fit, because 9 runs of longRun elements are longer than
+  //    the array, so there are at most 17 pieces.
   // 2. Sort every stretch with mergeSortRec (insertion sort if it has at
   //    most 8 elements). On a random array there is no long run, and the
   //    single stretch is the whole array.
@@ -174,7 +174,9 @@ module {
     };
 
     // First pass: split the array into kept runs and the stretches between
-    // them, at most 8 runs and 9 stretches. After a run that is too short,
+    // them, at most 8 runs and 9 stretches: 9 runs of longRun elements are
+    // longer than the array, since 9 * (size / 8) > size from 64 on, and
+    // 9 * 32 > size below 256. After a run that is too short,
     // the next one is looked for longRun / 2 elements further on, which
     // still finds every run of at least 1.5 * longRun.
     let starts = Prim.Array_init<Nat32>(17, 0);
@@ -196,7 +198,7 @@ module {
     var stretch : Nat32 = 0; // the stretch [stretch, start) is not added yet
     var start : Nat32 = 0;
     loop {
-      if (len >= longRun and count < 16) {
+      if (len >= longRun) {
         add(stretch, start, true);
         add(start, start +% len, false);
         start +%= len;

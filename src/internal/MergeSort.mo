@@ -153,7 +153,7 @@ module {
     let longRun : Nat32 = if (size < 64) 9 else if (size / 8 > 32) size / 8 else 32;
 
     // the run at the start, checked before anything is allocated
-    var len = if (firstRun > 0) firstRun else runLength(array, compare, 0 : Nat32, size, longRun);
+    let len = if (firstRun > 0) firstRun else runLength(array, compare, 0 : Nat32, size, longRun);
     if (len == size) return;
     if (size < 64) {
       if (len < longRun) {
@@ -172,6 +172,18 @@ module {
       mergeRuns(array, buffer, compare, 0 : Nat32, len, size);
       return
     };
+
+    // From 64 elements on, in a function of its own: its local function
+    // and the variables that function captures are allocated when the
+    // function is entered, and smaller arrays need neither.
+    sortPieces(array, size, compare, len, longRun)
+  };
+
+  // naturalSort from 64 elements on: splits the array into kept runs and the
+  // stretches between them, sorts the stretches and merges the pieces.
+  // `firstRun` is the length of the run at the start, already measured.
+  func sortPieces<T>(array : [var T], size : Nat32, compare : (T, T) -> Order.Order, firstRun : Nat32, longRun : Nat32) {
+    var len = firstRun;
 
     // First pass: split the array into kept runs and the stretches between
     // them, at most 8 runs and 9 stretches: 9 runs of longRun elements are

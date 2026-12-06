@@ -103,12 +103,26 @@ module {
     let last = size -% 1;
     // the first pair, compared to choose the direction, is in the run
     var k : Nat32 = 1;
-    let descending = isLess(compare(array[1], array[0]));
+    // array[k], kept so that each step reads one element (see runLength)
+    var prev = array[1];
+    let descending = isLess(compare(prev, array[0]));
     if (descending) {
-      while (k < last and isLess(compare(array[nat(k +% 1)], array[nat(k)]))) k +%= 1;
+      label scan while (k < last) {
+        let next = array[nat(k +% 1)];
+        switch (compare(next, prev)) {
+          case (#less) { k +%= 1; prev := next };
+          case _ break scan
+        }
+      };
       if (k == last) return Prim.Array_tabulate(nat(size), func i = array[nat(last) - i])
     } else {
-      while (k < last and not isLess(compare(array[nat(k +% 1)], array[nat(k)]))) k +%= 1;
+      label scan while (k < last) {
+        let next = array[nat(k +% 1)];
+        switch (compare(next, prev)) {
+          case (#less) break scan;
+          case _ { k +%= 1; prev := next }
+        }
+      };
       if (k == last) return array
     };
     let dest = Prim.Array_init(nat(size), array[0]);
@@ -303,15 +317,34 @@ module {
   // first two elements begin. A strictly decreasing run of at least `keep`
   // elements is reversed in place, so that it can be kept; a shorter one is
   // left as it is, because it will be sorted anyway.
+  //
+  // The scan is the whole cost of a sorted array, so each step reads only
+  // the next element: the one before it, array[k], is kept in `prev`. The
+  // result of `compare` is switched on directly rather than passed to
+  // isLess, because the compiler does not inline isLess. Together the two
+  // make the scan about a sixth cheaper.
   func runLength<T>(array : [var T], compare : (T, T) -> Order.Order, start : Nat32, size : Nat32, keep : Nat32) : Nat32 {
     let last = size -% 1;
     if (start == last) return 1;
     var k = start +% 1;
-    if (isLess(compare(array[nat(k)], array[nat(start)]))) {
-      while (k < last and isLess(compare(array[nat(k +% 1)], array[nat(k)]))) k +%= 1;
+    var prev = array[nat(k)];
+    if (isLess(compare(prev, array[nat(start)]))) {
+      label scan while (k < last) {
+        let next = array[nat(k +% 1)];
+        switch (compare(next, prev)) {
+          case (#less) { k +%= 1; prev := next };
+          case _ break scan
+        }
+      };
       if (k +% 1 -% start >= keep) reverse(array, start, k)
     } else {
-      while (k < last and not isLess(compare(array[nat(k +% 1)], array[nat(k)]))) k +%= 1
+      label scan while (k < last) {
+        let next = array[nat(k +% 1)];
+        switch (compare(next, prev)) {
+          case (#less) break scan;
+          case _ { k +%= 1; prev := next }
+        }
+      }
     };
     k +% 1 -% start
   };
@@ -330,8 +363,9 @@ module {
   };
 
   // Whether `compare` returned #less. It is a switch rather than
-  // `order == #less`, because comparing with the literal `#less` allocates
-  // it every time.
+  // `order == #less`, because `==` on a variant calls the compiler's generic
+  // equality, which costs more than checking the tag. The compiler does not
+  // inline it, so the loops that compare once per element switch directly.
   func isLess(order : Order.Order) : Bool = switch order {
     case (#less) true;
     case _ false

@@ -13,9 +13,9 @@
 // and repeats. A merge needs room outside the array: the elements of one
 // half move to a buffer first. The buffer holds at most half the array, and
 // it is the only memory sortInPlace allocates that grows with the array;
-// from 64 elements on naturalSort also allocates three arrays of 17 slots
-// that record the runs. sortArray also allocates a mutable copy and the
-// result.
+// from 64 elements on, when naturalSort finds a long run, it also
+// allocates three arrays of 17 slots that record the runs. sortArray also
+// allocates a mutable copy and the result.
 //
 // What runs depends on the size n of the array:
 //
@@ -199,6 +199,21 @@ module {
   // stretches between them, sorts the stretches and merges the pieces.
   // `firstRun` is the length of the run at the start, already measured.
   func sortPieces<T>(array : [var T], size : Nat32, compare : (T, T) -> Order.Order, firstRun : Nat32, longRun : Nat32) {
+    // Look for the first long run, the way findPieces does, before anything
+    // is allocated. A random array has none, and is then sorted whole, which
+    // saves the arrays below, their 480 bytes and the loops over them: 2% of
+    // the cost of a random array of 64 elements, 1% at 128.
+    var start : Nat32 = 0;
+    var len = firstRun;
+    while (len < longRun) {
+      start +%= if (len > longRun / 2) len else longRun / 2;
+      if (start >= size) {
+        mergeSortInPlace(array, Prim.Array_init(nat(size / 2), array[0]), compare, 0 : Nat32, size);
+        return
+      };
+      len := runLength(array, compare, start, size, longRun)
+    };
+
     // Piece i is [starts[i], starts[i] + lengths[i]); unsorted[i] tells a
     // stretch from a kept run. There are at most 8 runs and 9 stretches:
     // 9 runs of longRun elements are longer than the array, since
@@ -206,7 +221,7 @@ module {
     let starts = Prim.Array_init<Nat32>(17, 0);
     let lengths = Prim.Array_init<Nat32>(17, 0);
     let unsorted = Prim.Array_init(17, false);
-    let count = findPieces(array, size, compare, firstRun, longRun, starts, lengths, unsorted);
+    let count = findPieces(array, size, compare, start, len, longRun, starts, lengths, unsorted);
 
     // One buffer serves both phases. Sorting a stretch needs half of it. A
     // merge needs the shorter side, which never exceeds
@@ -234,12 +249,14 @@ module {
   // or longRun / 2 elements after it began if that is further. A run is
   // kept from that point on, so a run the look jumps into loses its first
   // elements to the stretch before it: fewer than longRun / 2, which still
-  // keeps every run of at least 1.5 * longRun.
-  func findPieces<T>(array : [var T], size : Nat32, compare : (T, T) -> Order.Order, firstRun : Nat32, longRun : Nat32, starts : [var Nat32], lengths : [var Nat32], unsorted : [var Bool]) : Nat {
+  // keeps every run of at least 1.5 * longRun. It starts with the first
+  // kept run, which sortPieces found at `firstStart` with length `firstLen`;
+  // everything before it is a stretch.
+  func findPieces<T>(array : [var T], size : Nat32, compare : (T, T) -> Order.Order, firstStart : Nat32, firstLen : Nat32, longRun : Nat32, starts : [var Nat32], lengths : [var Nat32], unsorted : [var Bool]) : Nat {
     var count = 0;
-    var len = firstRun;
+    var len = firstLen;
     var stretch : Nat32 = 0; // the stretch [stretch, start) is not added yet
-    var start : Nat32 = 0;
+    var start = firstStart;
     loop {
       if (len >= longRun) {
         if (start > stretch) {

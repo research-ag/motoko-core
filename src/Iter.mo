@@ -807,7 +807,9 @@ module {
   /// assert sorted.toArray() == [1, 2, 3];
   /// ```
   ///
-  /// Runtime: O(size * log(size))
+  /// Runtime: O(size * log(size)). Elements that are already sorted, or in strictly descending
+  /// order, take O(size); long sorted or strictly descending runs are kept as
+  /// `VarArray.sortInPlace` keeps them.
   ///
   /// Space: O(size)
   ///

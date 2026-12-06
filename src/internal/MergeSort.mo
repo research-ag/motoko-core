@@ -12,8 +12,10 @@
 // it compares the first elements of the two halves, takes the smaller one,
 // and repeats. A merge needs room outside the array: the elements of one
 // half move to a buffer first. The buffer holds at most half the array, and
-// it is the only memory sortInPlace allocates; sortArray also allocates a
-// mutable copy and the result.
+// it is the only memory sortInPlace allocates that grows with the array;
+// from 64 elements on naturalSort also allocates three arrays of 17 slots
+// that record the runs. sortArray also allocates a mutable copy and the
+// result.
 //
 // What runs depends on the size n of the array:
 //
@@ -34,7 +36,7 @@
 //   costs what mergeSortInPlace alone costs, plus the few comparisons spent
 //   looking for runs. Timsort, the sort of Python and Java, uses the order
 //   already present in the same way; this version is simpler and only keeps
-//   runs of at least an eighth of the array.
+//   long runs, of at least an eighth of the array, where it finds them.
 //
 // sortArray sorts an immutable array into a new one, the same way, and
 // returns an array that is already sorted as it is, without copying it.
@@ -136,9 +138,11 @@ module {
   //
   // Only long runs are kept: at least `longRun` elements, which is an eighth
   // of the array but at least 32. Merging a short run with the rest costs
-  // more than sorting it along with its neighbours. Below 64 elements only
-  // the run at the start is kept, if it has at least 9 elements; the rest of
-  // the array is then sorted and merged with it.
+  // more than sorting it along with its neighbours. A run is kept from where
+  // findPieces finds it, so the start of a run that the look for runs jumps
+  // into is sorted with the stretch before it. Below 64 elements only the
+  // run at the start is kept, if it has at least 9 elements; the rest of the
+  // array is then sorted and merged with it.
   //
   // From 64 elements on, the sort works in three steps:
   // 1. findPieces splits the array into kept runs and the stretches between
@@ -212,9 +216,11 @@ module {
   // Splits the array into kept runs and the stretches between them, writes
   // them in order into `starts`, `lengths` and `unsorted`, and returns how
   // many there are. A run is kept if it has at least `longRun` elements.
-  // After a run that is too short, the next one is looked for longRun / 2
-  // elements further on, which still finds every run of at least
-  // 1.5 * longRun.
+  // After a run that is too short, the next one is looked for where it ends,
+  // or longRun / 2 elements after it began if that is further. A run is
+  // kept from that point on, so a run the look jumps into loses its first
+  // elements to the stretch before it: fewer than longRun / 2, which still
+  // keeps every run of at least 1.5 * longRun.
   func findPieces<T>(array : [var T], size : Nat32, compare : (T, T) -> Order.Order, firstRun : Nat32, longRun : Nat32, starts : [var Nat32], lengths : [var Nat32], unsorted : [var Bool]) : Nat {
     var count = 0;
     var len = firstRun;

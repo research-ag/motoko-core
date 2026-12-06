@@ -198,7 +198,9 @@ module {
   /// let sorted = array.sort();
   /// assert sorted.equal([var 2, 4, 6], Nat.equal);
   /// ```
-  /// Runtime: O(size * log(size))
+  /// Runtime: O(size * log(size)). An array that is already sorted, or in strictly descending
+  /// order, takes O(size); long sorted or strictly descending runs are kept as `sortInPlace`
+  /// keeps them.
   ///
   /// Space: O(size)
   /// *Runtime and space assumes that `compare` runs in O(1) time and space.
@@ -219,10 +221,15 @@ module {
   /// assert array.equal([var 2, 4, 6], Nat.equal);
   /// ```
   /// Runtime: O(size * log(size)). An array that is already sorted, or in strictly descending
-  /// order, takes O(size). Long sorted or strictly descending runs are kept as they are: from 64
-  /// elements on, runs of at least `max(32, size / 8)` elements anywhere in the array, and below
-  /// 64 elements a run of at least 9 at the start. With `k` elements outside the kept runs, as
-  /// after adding elements to a sorted array or concatenating sorted arrays, the sort takes
+  /// order, takes O(size). Long sorted or strictly descending runs are kept as they are. Below 64
+  /// elements, that is a run of at least 9 at the start. From 64 elements on, with
+  /// `m = max(32, size / 8)`, the sort looks for runs from the start of the array; after a run
+  /// shorter than `m` it looks again where that run ends, or `m / 2` elements after it began if
+  /// that is further. A run is kept from where it is found if at least `m` of its elements are
+  /// left. So a run of at least `m` elements is kept whole if it starts the array or follows a
+  /// kept run, and of a run of at least `1.5 * m` elements fewer than the first `m / 2` are
+  /// sorted with the elements before it. With `k` elements outside the kept runs, as after
+  /// adding elements to a sorted array or concatenating sorted arrays, the sort takes
   /// O(size + k * log(k)).
   ///
   /// Space: O(size), or O(k) when all but `k` elements are one kept run.

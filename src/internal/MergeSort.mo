@@ -207,7 +207,8 @@ module {
     var len = firstRun;
     while (len < longRun) {
       start +%= if (len > longRun / 2) len else longRun / 2;
-      if (start >= size) {
+      // fewer than longRun elements left: no run there can be kept
+      if (start > size -% longRun) {
         mergeSortInPlace(array, Prim.Array_init(nat(size / 2), array[0]), compare, 0 : Nat32, size);
         return
       };
@@ -273,7 +274,10 @@ module {
       } else {
         start +%= if (len > longRun / 2) len else longRun / 2
       };
-      if (start >= size) break;
+      // Fewer than longRun elements left: no run there can be kept, and
+      // they are sorted as the last stretch. longRun <= size, so the
+      // subtraction does not wrap.
+      if (start > size -% longRun) break;
       len := runLength(array, compare, start, size, longRun)
     };
     if (size > stretch) {

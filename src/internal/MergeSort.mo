@@ -20,18 +20,18 @@
 // - n <= 8: an insertion sort, unrolled by hand for every length, in
 //   InsertionSort.mo. An insertion sort takes the elements one by one and
 //   moves each one back past the larger elements before it.
-// - 8 < n <= noScanSize (16): the merge sort alone, mergeSortRec. It splits
-//   the array down to pieces of 4 to 8 elements, sorts those by insertion
-//   sort, and merges them back up.
+// - 8 < n <= noScanSize (16): the merge sort alone, mergeSortInPlace. It
+//   splits the array down to pieces of 4 to 8 elements, sorts those by
+//   insertion sort, and merges them back up.
 // - n > noScanSize: naturalSort. Real inputs are often partly in order: a
 //   sorted array with a few elements appended, two sorted arrays put one
 //   after the other, an array sorted the other way round. naturalSort first
 //   looks for runs, stretches of the array that are already in order or in
 //   strictly reverse order; it reverses the long reverse ones in place. It
 //   keeps the long runs as they are, sorts the stretches between them with
-//   mergeSortRec, and then merges the sorted pieces with mergeRuns. A
+//   mergeSortInPlace, and then merges the sorted pieces with mergeRuns. A
 //   sorted array costs n - 1 comparisons and no writes, and a random one
-//   costs what mergeSortRec alone costs, plus the few comparisons spent
+//   costs what mergeSortInPlace alone costs, plus the few comparisons spent
 //   looking for runs. Timsort, the sort of Python and Java, uses the order
 //   already present in the same way; this version is simpler and only keeps
 //   runs of at least an eighth of the array.
@@ -63,7 +63,7 @@ module {
     };
     if (size <= noScanSize) {
       let buffer = Prim.Array_init(nat(size / 2), array[0]);
-      mergeSortRec(array, buffer, compare, 0 : Nat32, size, true, 0 : Nat32);
+      mergeSortInPlace(array, buffer, compare, 0 : Nat32, size);
       return
     };
 
@@ -94,7 +94,7 @@ module {
         InsertionSort.insertionSortSmall(dest, dest, compare, 0 : Nat32, size)
       } else {
         let buffer = Prim.Array_init(nat(size / 2), array[0]);
-        mergeSortRec(dest, buffer, compare, 0 : Nat32, size, true, 0 : Nat32)
+        mergeSortInPlace(dest, buffer, compare, 0 : Nat32, size)
       };
       return Prim.Array_tabulate(nat(size), func i = dest[i])
     };
@@ -144,7 +144,7 @@ module {
   // 1. Split the array into kept runs and the stretches between them. At
   //    most 8 runs fit, because 9 runs of longRun elements are longer than
   //    the array, so there are at most 17 pieces.
-  // 2. Sort every stretch with mergeSortRec (insertion sort if it has at
+  // 2. Sort every stretch with mergeSortInPlace (insertion sort if it has at
   //    most 8 elements). On a random array there is no long run, and the
   //    single stretch is the whole array.
   // 3. Merge neighbouring pieces in pairs, round after round, until one
@@ -157,7 +157,7 @@ module {
     if (len == size) return;
     if (size < 64) {
       if (len < longRun) {
-        mergeSortRec(array, Prim.Array_init(nat(size / 2), array[0]), compare, 0 : Nat32, size, true, 0 : Nat32);
+        mergeSortInPlace(array, Prim.Array_init(nat(size / 2), array[0]), compare, 0 : Nat32, size);
         return
       };
       // below 64 elements only the run at the start is kept: sort the rest
@@ -165,7 +165,7 @@ module {
       let rest = size -% len;
       let buffer = Prim.Array_init(nat(if (len >= rest) rest else if (len > rest / 2) len else rest / 2), array[0]);
       if (rest > 8) {
-        mergeSortRec(array, buffer, compare, len, size, true, 0 : Nat32)
+        mergeSortInPlace(array, buffer, compare, len, size)
       } else if (rest > 1) {
         InsertionSort.insertionSortSmall(array, array, compare, len, rest)
       };
@@ -235,7 +235,7 @@ module {
       if (unsorted[i]) {
         let from = starts[i];
         if (lengths[i] > 8) {
-          mergeSortRec(array, buffer, compare, from, from +% lengths[i], true, 0 : Nat32)
+          mergeSortInPlace(array, buffer, compare, from, from +% lengths[i])
         } else if (lengths[i] > 1) {
           InsertionSort.insertionSortSmall(array, array, compare, from, lengths[i])
         }
@@ -311,8 +311,8 @@ module {
   // element of the second, the two are already in order and nothing moves.
   // Otherwise the shorter piece is copied to the buffer, so the buffer needs
   // only the length of the shorter piece:
-  // - the first piece is shorter: merge1 merges from the front, writing
-  //   the smallest elements first, from `from` on;
+  // - the first piece is shorter: mergeFromBuffer merges from the front,
+  //   writing the smallest elements first, from `from` on;
   // - the second piece is shorter: the loop below merges from the back,
   //   writing the largest elements first, from `to - 1` down.
   // Either way the writes never overtake the elements of the piece still in
@@ -327,7 +327,7 @@ module {
         buffer[nat(i)] := array[nat(from +% i)];
         i +%= 1
       };
-      merge1(array, buffer, compare, from, mid, to);
+      mergeFromBuffer(array, buffer, compare, from, mid, to);
       return
     };
     var j : Nat32 = 0;
@@ -365,74 +365,62 @@ module {
     }
   };
 
-  // The merge sort: sorts array[from, to), which has at least 4 elements.
-  // Where the sorted result goes depends on `even`:
-  // - even = true: back into array[from, to), in place;
-  // - even = false: into buffer[offset, offset + (to - from)), leaving
-  //   array[from, to) free to be overwritten.
+  // The merge sort. It sorts array[from, to), of at least 4 elements, back
+  // into the same place. Up to 8 elements it is an insertion sort. A longer
+  // piece is split into a lower half array[from, mid) and an upper half
+  // array[mid, to): the upper half is sorted in place, the lower half is
+  // sorted into the start of the buffer by mergeSortToBuffer, and
+  // mergeFromBuffer merges the two back into array[from, to). The lower
+  // half has moved out, so array[from, mid) is free to write to.
   //
-  // Up to 8 elements it is an insertion sort. A longer piece is split into
-  // a lower half array[from, mid) and an upper half array[mid, to), and the
-  // two halves are sorted so that the final merge only has to read them
-  // once and write each element once to where the result goes:
-  // - even: the upper half is sorted in place, the lower half into the
-  //   start of the buffer, and merge1 merges the two into array[from, to).
-  //   The lower half moved out, so array[from, mid) is free to write to.
-  // - not even: the lower half is sorted in place, the upper half into the
-  //   buffer just after where the lower half will go, and merge2 merges the
-  //   two into buffer[offset, ...).
-  //
-  // So the halves are sorted into the array and the buffer in turn, level
-  // by level, and no level copies its result back. Each level writes each
-  // element once, and the buffer needs half the size of the top-level
-  // piece: the part of the buffer a call writes to is never used by
-  // another call at the same time.
-  func mergeSortRec<T>(
-    array : [var T],
-    buffer : [var T],
-    compare : (T, T) -> Order.Order,
-    from : Nat32,
-    to : Nat32,
-    even : Bool,
-    offset : Nat32
-  ) {
-    debug assert from < to;
+  // mergeSortToBuffer does the same with the roles swapped, so the halves
+  // are sorted into the array and into the buffer in turn, level by level,
+  // and no level copies its result back: each level writes each element
+  // once. The buffer needs half the size of the top-level piece, because the
+  // part of the buffer a call writes to is never used by another call at
+  // the same time.
+  func mergeSortInPlace<T>(array : [var T], buffer : [var T], compare : (T, T) -> Order.Order, from : Nat32, to : Nat32) {
     let size = to -% from;
     debug assert size >= 4;
-
     if (size <= 8) {
-      if (even) {
-        InsertionSort.insertionSortSmall(array, array, compare, from, size); // sorts array in place
-      } else {
-        InsertionSort.insertionSortSmallMove(array, buffer, compare, from, size, offset); // sorts to buffer at offset
-      };
+      InsertionSort.insertionSortSmall(array, array, compare, from, size);
       return
     };
-
-    let len1 = size / 2;
-    let mid = from +% len1;
-    if (even) {
-      // merge to array in place
-      mergeSortRec(array, buffer, compare, mid, to, true, 0 : Nat32); // sort upper half to array in place
-      mergeSortRec(array, buffer, compare, from, mid, false, 0 : Nat32); // sort lower half to beginning of buffer
-      merge1(array, buffer, compare, from, mid, to); // merge to array in place
-    } else {
-      // merge to buffer at offset
-      mergeSortRec(array, buffer, compare, from, mid, true, 0 : Nat32); // lower half to array in place
-      mergeSortRec(array, buffer, compare, mid, to, false, offset +% len1); // sort upper half to buffer starting shifted offset
-      merge2(array, buffer, compare, from, mid, size, offset); // merge to buffer at offset
-    }
+    let mid = from +% size / 2;
+    mergeSortInPlace(array, buffer, compare, mid, to);
+    mergeSortToBuffer(array, buffer, compare, from, mid, 0 : Nat32);
+    mergeFromBuffer(array, buffer, compare, from, mid, to)
   };
 
-  // Merges two sorted pieces into array[from, to): the first piece is in
-  // buffer[0, mid - from), where mergeSortRec or mergeRuns moved it, and the
-  // second piece is in place in array[mid, to). The smaller front element
-  // is written at `pos`, from `from` on. On equal elements the one from the
-  // buffer goes first, because it came first in the array, so the merge is
-  // stable. When the second piece runs out, the rest of the buffer is
-  // copied; when the buffer runs out, the rest of the second piece is
-  // already where it belongs.
-  func merge1<T>(array : [var T], buffer : [var T], compare : (T, T) -> Order.Order, from : Nat32, mid : Nat32, to : Nat32) {
+  // Sorts array[from, to), of at least 4 elements, into
+  // buffer[offset, offset + (to - from)), leaving array[from, to) free to be
+  // overwritten. The lower half is sorted in place in the array, the upper
+  // half into the buffer just after where the lower half will go, and
+  // mergeIntoBuffer merges the two into buffer[offset, ...).
+  func mergeSortToBuffer<T>(array : [var T], buffer : [var T], compare : (T, T) -> Order.Order, from : Nat32, to : Nat32, offset : Nat32) {
+    let size = to -% from;
+    debug assert size >= 4;
+    if (size <= 8) {
+      InsertionSort.insertionSortSmallMove(array, buffer, compare, from, size, offset);
+      return
+    };
+    let half = size / 2;
+    let mid = from +% half;
+    mergeSortInPlace(array, buffer, compare, from, mid);
+    mergeSortToBuffer(array, buffer, compare, mid, to, offset +% half);
+    mergeIntoBuffer(array, buffer, compare, from, mid, size, offset)
+  };
+
+  // Merges two sorted pieces into array[from, to). The first piece is in
+  // buffer[0, mid - from), where mergeSortInPlace or mergeRuns moved it, and
+  // the second is in place in array[mid, to). The smaller of the two front
+  // elements is written at `pos`, from `from` on; `pos` stays below the next
+  // unread element of the second piece, so nothing is overwritten before it
+  // is read. On equal elements the one from the buffer goes first, because
+  // it came first in the array, so the merge is stable. When the second
+  // piece runs out, the rest of the buffer is copied; when the buffer runs
+  // out, the rest of the second piece is already where it belongs.
+  func mergeFromBuffer<T>(array : [var T], buffer : [var T], compare : (T, T) -> Order.Order, from : Nat32, mid : Nat32, to : Nat32) {
     debug assert from < mid;
     debug assert mid < to;
     let len = mid -% from;
@@ -470,21 +458,25 @@ module {
     }
   };
 
-  // The same merge as merge1, with the roles of the array and the buffer
-  // swapped, for mergeSortRec when its result goes to the buffer. The first
-  // piece is in array[from, mid), the second is in
-  // buffer[offset + (mid - from), offset + size), and the result is written
-  // to buffer[offset, offset + size). When the second piece runs out, the
-  // rest of the first is copied; when the first runs out, the rest of the
-  // second is already in place.
-  func merge2<T>(array : [var T], buffer : [var T], compare : (T, T) -> Order.Order, from : Nat32, mid : Nat32, size : Nat32, offset : Nat32) {
+  // The same merge as mergeFromBuffer, with the roles of the array and the
+  // buffer swapped, for mergeSortToBuffer. The first piece is in
+  // array[from, mid), the second in buffer[offset + (mid - from),
+  // offset + size), and the result is written to
+  // buffer[offset, offset + size). When the second piece runs out, the rest
+  // of the first is copied; when the first runs out, the rest of the second
+  // is already in place.
+  //
+  // One merge function taking the source and destination arrays as
+  // parameters could replace both, but it costs 0.2-0.3% on random input,
+  // so the two are kept.
+  func mergeIntoBuffer<T>(array : [var T], buffer : [var T], compare : (T, T) -> Order.Order, from : Nat32, mid : Nat32, size : Nat32, offset : Nat32) {
     debug assert from < mid;
     debug assert mid < from +% size;
     let len = mid -% from;
     var pos = offset;
     var i = from;
     var j = offset +% len;
-    let j_max = offset +% size;
+    let jEnd = offset +% size;
 
     var iElem = array[nat(i)];
     var jElem = buffer[nat(j)];
@@ -495,7 +487,7 @@ module {
           buffer[nat(pos)] := jElem;
           j +%= 1;
           pos +%= 1;
-          if (j == j_max) {
+          if (j == jEnd) {
             while (i < mid) {
               buffer[nat(pos)] := array[nat(i)];
               i +%= 1;

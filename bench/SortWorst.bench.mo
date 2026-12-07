@@ -7,7 +7,7 @@ import VarArray "../src/VarArray";
 
 module {
   public func init() : Bench.V1 {
-    let description = "`VarArray.sortInPlace` on the inputs that cost it the most, records sorted by `Nat.compare` on their `key` field. Random keys; the worst case of the top-down merge sort, where every merge alternates between its halves to the end and every leaf of at most 8 elements is reversed; sorted runs one element shorter than the runs the sort keeps (8 below 64 elements, else `max(32, n / 8) - 1`), which the look for runs reads to the end and gives up; and four sorted blocks one after another. Up to 256 elements each cell sorts 1,000 different arrays, at 1,000 elements 10, at 100,000 one. Each cell sorts its own arrays, built before the measurement.";
+    let description = "`VarArray.sortInPlace` on the inputs that cost it the most, records sorted by `Nat.compare` on their `key` field. Random keys; the worst case of the top-down merge sort, where every merge alternates between its halves to the end and every leaf of at most 8 elements is reversed; sorted runs one element shorter than the runs the sort keeps (`max(9, n / 4) - 1` below 64 elements, else `max(32, n / 8) - 1`), which the look for runs reads to the end and gives up; and four sorted blocks one after another. Up to 256 elements each cell sorts 1,000 different arrays, at 1,000 elements 10, at 100,000 one. Each cell sorts its own arrays, built before the measurement.";
 
     var state : Nat64 = 0x5f5f5f5f5f5f5f5f;
     func next() : Nat {
@@ -16,7 +16,7 @@ module {
     };
 
     // the length of the shortest run the sort keeps anywhere, as in MergeSort.naturalSort
-    func longRun(n : Nat) : Nat = if (n < 64) 9 else Nat.max(32, n / 8);
+    func longRun(n : Nat) : Nat = if (n < 64) Nat.max(9, n / 4) else Nat.max(32, n / 8);
 
     // `vals`, sorted, arranged so that the merge sort makes the most
     // comparisons: dealt alternately to the two halves (lower half n / 2),

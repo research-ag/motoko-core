@@ -160,13 +160,14 @@ module {
   // Only long runs are kept: at least `longRun` elements, which is an eighth
   // of the array but at least 32. Merging a short run with the rest costs
   // more than sorting it along with its neighbours. Below 64 elements only
-  // the run at the start is kept, if it has at least 9 elements; the rest of
-  // the array is then sorted and merged with it.
+  // the run at the start is kept, if it has at least a quarter of the array
+  // and at least 9 elements; the rest of the array is then sorted and merged
+  // with it. A shorter run there saves less than the merge costs.
   //
   // From 64 elements on, sortPieces splits the array into kept runs and the
   // stretches between them, sorts the stretches and merges the pieces.
   func naturalSort<T>(array : [var T], size : Nat32, compare : (T, T) -> Order.Order, firstRun : Nat32) {
-    let longRun : Nat32 = if (size < 64) 9 else if (size / 8 > 32) size / 8 else 32;
+    let longRun : Nat32 = if (size < 64) (if (size / 4 > 9) size / 4 else 9) else if (size / 8 > 32) size / 8 else 32;
 
     // the run at the start, checked before anything is allocated
     let (len, descending) = if (firstRun > 0) (firstRun, false) else runLength(array, compare, 0 : Nat32, size);

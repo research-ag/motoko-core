@@ -198,9 +198,10 @@ module {
   /// let sorted = array.sort();
   /// assert sorted.equal([var 2, 4, 6], Nat.equal);
   /// ```
-  /// Runtime: O(size * log(size)). An array that is already sorted, or in strictly descending
-  /// order, takes O(size); long sorted or strictly descending runs are kept as `sortInPlace`
-  /// keeps them.
+  /// Runtime: O(size * log(size)). Input that is largely in order is sorted faster: an array
+  /// that is already sorted, or in strictly descending order, takes O(size), and a sorted array
+  /// with `k` elements appended takes O(size + k * log(k)). A few sorted arrays joined together
+  /// are also sorted faster than an array in random order.
   ///
   /// Space: O(size)
   /// *Runtime and space assumes that `compare` runs in O(1) time and space.
@@ -220,19 +221,13 @@ module {
   /// array.sortInPlace();
   /// assert array.equal([var 2, 4, 6], Nat.equal);
   /// ```
-  /// Runtime: O(size * log(size)). An array that is already sorted, or in strictly descending
-  /// order, takes O(size). Long sorted or strictly descending runs are kept as they are. Below 64
-  /// elements, that is a run at the start of at least `max(9, size / 4)` elements. From 64
-  /// elements on, with `m = max(32, size / 8)`, the sort looks for runs from the start of the
-  /// array; after a run shorter than `m` it looks again where that run ends, or `m / 2` elements
-  /// after it began if that is further. A run is kept from where it is found if at least `m` of
-  /// its elements are left. So a run of at least `m` elements is kept whole if it starts the
-  /// array or follows a kept run, and of a run of at least `1.5 * m` elements fewer than the
-  /// first `m / 2` are sorted with the elements before it. With `k` elements outside the kept
-  /// runs, as after adding elements to a sorted array or concatenating sorted arrays, the sort
-  /// takes O(size + k * log(k)).
+  /// Runtime: O(size * log(size)). Input that is largely in order is sorted faster: an array
+  /// that is already sorted, or in strictly descending order, takes O(size), and a sorted array
+  /// with `k` elements appended takes O(size + k * log(k)). A few sorted arrays joined together
+  /// are also sorted faster than an array in random order.
   ///
-  /// Space: O(size), or O(k) when all but `k` elements are one kept run.
+  /// Space: O(size). O(1) for an array that is already sorted, or in strictly descending order,
+  /// and O(k) for a sorted array with `k` elements appended.
   /// *Runtime and space assumes that `compare` runs in O(1) time and space.
   public func sortInPlace<T>(self : [var T], compare : (implicit : (T, T) -> Order.Order)) : () {
     MergeSort.sortInPlace(self, Prim.natToNat32(self.size()), compare)

@@ -1313,9 +1313,10 @@ module {
   /// assert list.toArray() == [1, 2, 3];
   /// ```
   ///
-  /// Runtime: O(size * log(size)). A list that is already sorted, or in strictly descending
-  /// order, takes O(size); long sorted or strictly descending runs are kept as
-  /// `VarArray.sortInPlace` keeps them.
+  /// Runtime: O(size * log(size)). Input that is largely in order is sorted faster: a list that
+  /// is already sorted, or in strictly descending order, takes O(size), and a sorted list with
+  /// `k` elements added at the end takes O(size + k * log(k)). A few sorted lists joined together
+  /// are also sorted faster than a list in random order.
   ///
   /// Space: O(size)
   ///
@@ -1366,9 +1367,10 @@ module {
   /// assert sorted.toArray() == [1, 2, 3];
   /// ```
   ///
-  /// Runtime: O(size * log(size)). A list that is already sorted, or in strictly descending
-  /// order, takes O(size); long sorted or strictly descending runs are kept as
-  /// `VarArray.sortInPlace` keeps them.
+  /// Runtime: O(size * log(size)). Input that is largely in order is sorted faster: a list that
+  /// is already sorted, or in strictly descending order, takes O(size), and a sorted list with
+  /// `k` elements added at the end takes O(size + k * log(k)). A few sorted lists joined together
+  /// are also sorted faster than a list in random order.
   ///
   /// Space: O(size)
   ///

@@ -807,11 +807,13 @@ module {
   /// assert sorted.toArray() == [1, 2, 3];
   /// ```
   ///
-  /// Runtime: O(size * log(size)). Elements that are already sorted, or in strictly descending
-  /// order, take O(size); long sorted or strictly descending runs are kept as
-  /// `VarArray.sortInPlace` keeps them.
+  /// Runtime: O(size * log(size)), where `size` is the number of elements. Elements that come
+  /// largely in order are sorted faster: elements that are already sorted, or in strictly
+  /// descending order, take O(size), and sorted elements followed by `k` others take
+  /// O(size + k * log(k)).
   ///
-  /// Space: O(size)
+  /// Space: O(size). Until it has returned its last element, the sorted iterator can hold
+  /// memory for up to twice `size` elements.
   ///
   /// *Runtime and space assumes that `compare` runs in O(1) time and space.
   public func sort<T>(self : Iter<T>, compare : (implicit : (T, T) -> Order.Order)) : Iter<T> {

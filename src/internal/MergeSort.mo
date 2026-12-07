@@ -13,8 +13,8 @@
 // and repeats. A merge needs room outside the array: the elements of one
 // half move to a buffer first. The buffer holds at most half the array, and
 // it is the only memory sortInPlace allocates that grows with the array;
-// from 64 elements on, when naturalSort finds a long run, it also
-// allocates three arrays of 17 slots that record the runs. sortArray also
+// from 64 elements on, when naturalSort keeps a run, it also allocates two
+// arrays of at most 17 slots that record the pieces. sortArray also
 // allocates a mutable copy and the result.
 //
 // What runs depends on the size n of the array:
@@ -73,8 +73,7 @@ module {
       return
     };
     if (size <= noScanSize) {
-      let buffer = Prim.Array_init(nat(size / 2), array[0]);
-      mergeSortInPlace(array, buffer, compare, 0 : Nat32, size);
+      mergeSortWhole(array, size, compare);
       return
     };
 
@@ -104,8 +103,7 @@ module {
       if (size <= 8) {
         InsertionSort.insertionSortSmall(dest, dest, compare, 0 : Nat32, size)
       } else {
-        let buffer = Prim.Array_init(nat(size / 2), array[0]);
-        mergeSortInPlace(dest, buffer, compare, 0 : Nat32, size)
+        mergeSortWhole(dest, size, compare)
       };
       return Prim.Array_tabulate(nat(size), func i = dest[i])
     };
@@ -155,85 +153,76 @@ module {
   // known to be at the start, or 0 if none is known.
   //
   // A run is a stretch of the array that is non-decreasing, or strictly
-  // decreasing; a long decreasing run is reversed in place. It must be
+  // decreasing; a kept decreasing run is reversed in place. It must be
   // strictly decreasing, because reversing a run with equal elements would
   // change their order and the sort would not be stable.
   //
   // Only long runs are kept: at least `longRun` elements, which is an eighth
   // of the array but at least 32. Merging a short run with the rest costs
-  // more than sorting it along with its neighbours. A run is kept from where
-  // findPieces finds it, so the start of a run that the look for runs jumps
-  // into is sorted with the stretch before it. Below 64 elements only the
-  // run at the start is kept, if it has at least 9 elements; the rest of the
-  // array is then sorted and merged with it.
+  // more than sorting it along with its neighbours. Below 64 elements only
+  // the run at the start is kept, if it has at least 9 elements; the rest of
+  // the array is then sorted and merged with it.
   //
-  // From 64 elements on, the sort works in three steps:
-  // 1. findPieces splits the array into kept runs and the stretches between
-  //    them. At most 8 runs fit, because 9 runs of longRun elements are
-  //    longer than the array, so there are at most 17 pieces.
-  // 2. sortStretches sorts every stretch with mergeSortInPlace (insertion
-  //    sort if it has at most 8 elements). On a random array there is no
-  //    long run, and the single stretch is the whole array.
-  // 3. mergePieces merges neighbouring pieces in pairs, round after round,
-  //    until one sorted piece is left.
+  // From 64 elements on, sortPieces splits the array into kept runs and the
+  // stretches between them, sorts the stretches and merges the pieces.
   func naturalSort<T>(array : [var T], size : Nat32, compare : (T, T) -> Order.Order, firstRun : Nat32) {
     let longRun : Nat32 = if (size < 64) 9 else if (size / 8 > 32) size / 8 else 32;
 
     // the run at the start, checked before anything is allocated
-    let len = if (firstRun > 0) firstRun else runLength(array, compare, 0 : Nat32, size, longRun);
-    if (len == size) return;
-    if (size < 64) {
-      if (len < longRun) {
-        mergeSortInPlace(array, Prim.Array_init(nat(size / 2), array[0]), compare, 0 : Nat32, size);
+    let (len, descending) = if (firstRun > 0) (firstRun, false) else runLength(array, compare, 0 : Nat32, size);
+    if (len < longRun) {
+      if (size < 64) {
+        mergeSortWhole(array, size, compare);
         return
-      };
-      // below 64 elements only the run at the start is kept: sort the rest
-      // and merge the two
-      let rest = size -% len;
-      let buffer = Prim.Array_init(nat(if (len >= rest) rest else if (len > rest / 2) len else rest / 2), array[0]);
-      if (rest > 8) {
-        mergeSortInPlace(array, buffer, compare, len, size)
-      } else if (rest > 1) {
-        InsertionSort.insertionSortSmall(array, array, compare, len, rest)
-      };
-      mergeRuns(array, buffer, compare, 0 : Nat32, len, size);
+      }
+    } else if (descending) {
+      reverse(array, 0 : Nat32, len -% 1)
+    };
+    if (len == size) return;
+
+    if (size >= 64) {
+      sortPieces(array, size, compare, len, longRun);
       return
     };
 
-    // from 64 elements on
-    sortPieces(array, size, compare, len, longRun)
+    // below 64 elements only the run at the start is kept: sort the rest and
+    // merge the two
+    let rest = size -% len;
+    let buffer = Prim.Array_init(nat(if (len >= rest) rest else if (len > rest / 2) len else rest / 2), array[0]);
+    if (rest > 8) {
+      mergeSortInPlace(array, buffer, compare, len, size)
+    } else if (rest > 1) {
+      InsertionSort.insertionSortSmall(array, array, compare, len, rest)
+    };
+    mergeRuns(array, buffer, compare, 0 : Nat32, len, size)
   };
 
-  // naturalSort from 64 elements on: splits the array into kept runs and the
-  // stretches between them, sorts the stretches and merges the pieces.
-  // `firstRun` is the length of the run at the start, already measured.
+  // naturalSort from 64 elements on, in three steps:
+  // 1. findPieces splits the array into kept runs and the stretches between
+  //    them, the pieces.
+  // 2. sortStretches sorts every stretch.
+  // 3. mergePieces merges neighbouring pieces in pairs, round after round,
+  //    until one sorted piece is left.
+  // A random array has no long run; it is then sorted whole, and nothing is
+  // allocated for the pieces. `firstRun` is the length of the run at the
+  // start, already measured, and already reversed if it is kept.
   func sortPieces<T>(array : [var T], size : Nat32, compare : (T, T) -> Order.Order, firstRun : Nat32, longRun : Nat32) {
-    // Look for the first long run, the way findPieces does, before anything
-    // is allocated. A random array has none, and is then sorted whole, which
-    // saves the arrays below, their 480 bytes and the loops over them: 2% of
-    // the cost of a random array of 64 elements, 1% at 128.
-    var start : Nat32 = 0;
-    var len = firstRun;
-    while (len < longRun) {
-      start +%= if (len > longRun / 2) len else longRun / 2;
-      // fewer than longRun elements left: no run there can be kept
-      if (start > size -% longRun) {
-        mergeSortInPlace(array, Prim.Array_init(nat(size / 2), array[0]), compare, 0 : Nat32, size);
-        return
-      };
-      len := runLength(array, compare, start, size, longRun)
+    let (firstStart, firstLen) = nextRun(array, compare, size, longRun, 0 : Nat32, firstRun);
+    if (firstLen == 0) {
+      mergeSortWhole(array, size, compare);
+      return
     };
 
-    // Piece i is [starts[i], starts[i] + lengths[i]); unsorted[i] tells a
-    // stretch from a kept run. There are at most 8 runs and 9 stretches:
-    // 9 runs of longRun elements are longer than the array, since
-    // 9 * (size / 8) > size from 64 on, and 9 * 32 > size below 256.
-    let starts = Prim.Array_init<Nat32>(17, 0);
-    let lengths = Prim.Array_init<Nat32>(17, 0);
-    let unsorted = Prim.Array_init(17, false);
-    let count = findPieces(array, size, compare, start, len, longRun, starts, lengths, unsorted);
+    // Piece i has lengths[i] elements and starts where piece i - 1 ends;
+    // stretch[i] tells a stretch from a kept run. Kept runs do not overlap
+    // and have at least longRun elements each, so there are at most
+    // size / longRun of them, with a stretch before each and one at the end.
+    let maxPieces = nat(2 *% (size / longRun) +% 1);
+    let lengths = Prim.Array_init<Nat32>(maxPieces, 0);
+    let stretch = Prim.Array_init(maxPieces, false);
+    let count = findPieces(array, compare, size, longRun, firstStart, firstLen, lengths, stretch);
 
-    // One buffer serves both phases. Sorting a stretch needs half of it. A
+    // One buffer serves both steps. Sorting a stretch needs half of it. A
     // merge needs the shorter side, which never exceeds
     // min(size / 2, size - the longest piece).
     var longest : Nat32 = 0;
@@ -242,99 +231,114 @@ module {
     while (i < count) {
       let n = lengths[i];
       if (n > longest) longest := n;
-      if (unsorted[i] and n / 2 > stretchNeed) stretchNeed := n / 2;
+      if (stretch[i] and n / 2 > stretchNeed) stretchNeed := n / 2;
       i += 1
     };
     let mergeNeed = if (size -% longest < size / 2) size -% longest else size / 2;
     let buffer = Prim.Array_init(nat(if (stretchNeed > mergeNeed) stretchNeed else mergeNeed), array[0]);
 
-    sortStretches(array, buffer, compare, starts, lengths, unsorted, count);
-    mergePieces(array, buffer, compare, starts, lengths, count)
+    sortStretches(array, buffer, compare, lengths, stretch, count);
+    mergePieces(array, buffer, compare, lengths, count)
   };
 
-  // Splits the array into kept runs and the stretches between them, writes
-  // them in order into `starts`, `lengths` and `unsorted`, and returns how
-  // many there are. A run is kept if it has at least `longRun` elements.
-  // After a run that is too short, the next one is looked for where it ends,
-  // or longRun / 2 elements after it began if that is further. A run is
-  // kept from that point on, so a run the look jumps into loses its first
-  // elements to the stretch before it: fewer than longRun / 2, which still
-  // keeps every run of at least 1.5 * longRun. It starts with the first
-  // kept run, which sortPieces found at `firstStart` with length `firstLen`;
-  // everything before it is a stretch.
-  func findPieces<T>(array : [var T], size : Nat32, compare : (T, T) -> Order.Order, firstStart : Nat32, firstLen : Nat32, longRun : Nat32, starts : [var Nat32], lengths : [var Nat32], unsorted : [var Bool]) : Nat {
-    var count = 0;
-    var len = firstLen;
-    var stretch : Nat32 = 0; // the stretch [stretch, start) is not added yet
+  // Writes the pieces into `lengths` and `stretch`, in order, and returns
+  // how many there are: the kept runs, the first of which starts at
+  // `firstStart` and has `firstLen` elements, and the stretches between them.
+  func findPieces<T>(array : [var T], compare : (T, T) -> Order.Order, size : Nat32, longRun : Nat32, firstStart : Nat32, firstLen : Nat32, lengths : [var Nat32], stretch : [var Bool]) : Nat {
     var start = firstStart;
-    loop {
-      if (len >= longRun) {
-        if (start > stretch) {
-          starts[count] := stretch;
-          lengths[count] := start -% stretch;
-          unsorted[count] := true;
-          count += 1
-        };
-        starts[count] := start;
-        lengths[count] := len;
-        count += 1;
-        start +%= len;
-        stretch := start
-      } else {
-        start +%= if (len > longRun / 2) len else longRun / 2
+    var len = firstLen;
+    var count = 0;
+    var end : Nat32 = 0; // the pieces so far cover array[0, end)
+    while (len > 0) {
+      if (start > end) {
+        lengths[count] := start -% end;
+        stretch[count] := true;
+        count += 1
       };
-      // Fewer than longRun elements left: no run there can be kept, and
-      // they are sorted as the last stretch. longRun <= size, so the
-      // subtraction does not wrap.
-      if (start > size -% longRun) break;
-      len := runLength(array, compare, start, size, longRun)
+      lengths[count] := len;
+      count += 1;
+      end := start +% len;
+      let (s, l) = nextRun(array, compare, size, longRun, end, 0 : Nat32);
+      start := s;
+      len := l
     };
-    if (size > stretch) {
-      starts[count] := stretch;
-      lengths[count] := size -% stretch;
-      unsorted[count] := true;
+    if (size > end) {
+      lengths[count] := size -% end;
+      stretch[count] := true;
       count += 1
     };
     count
   };
 
-  // Sorts each stretch whole by the top-down merge sort: it writes each
-  // element once per level, so random input costs what the merge sort
-  // alone does. `buffer` must hold half of the longest stretch.
-  func sortStretches<T>(array : [var T], buffer : [var T], compare : (T, T) -> Order.Order, starts : [var Nat32], lengths : [var Nat32], unsorted : [var Bool], count : Nat) {
+  // Sorts each stretch whole by the top-down merge sort, insertion sort up
+  // to 8 elements. `buffer` must hold half of the longest stretch.
+  func sortStretches<T>(array : [var T], buffer : [var T], compare : (T, T) -> Order.Order, lengths : [var Nat32], stretch : [var Bool], count : Nat) {
+    var from : Nat32 = 0;
     var i = 0;
     while (i < count) {
-      if (unsorted[i]) {
-        let from = starts[i];
-        let n = lengths[i];
+      let n = lengths[i];
+      if (stretch[i]) {
         if (n > 8) {
           mergeSortInPlace(array, buffer, compare, from, from +% n)
         } else if (n > 1) {
           InsertionSort.insertionSortSmall(array, array, compare, from, n)
         }
       };
+      from +%= n;
       i += 1
+    }
+  };
+
+  // Returns the start and the length of the first run of at least longRun
+  // elements from `from` on, reversed if it is decreasing, or length 0 if
+  // there is none. `firstLen`, if not 0, is the length of the run at `from`,
+  // already measured.
+  //
+  // After a run that is too short, the next one is looked for where it ends,
+  // or longRun / 2 elements after it began if that is further. A run is kept
+  // from that point on, so a run the look jumps into loses its first elements
+  // to the stretch before it: fewer than longRun / 2, which still keeps every
+  // run of at least 1.5 * longRun. The look stops when fewer than longRun
+  // elements are left, since no run there can be kept. longRun <= size, so
+  // size - longRun does not wrap.
+  func nextRun<T>(array : [var T], compare : (T, T) -> Order.Order, size : Nat32, longRun : Nat32, from : Nat32, firstLen : Nat32) : (Nat32, Nat32) {
+    var start = from;
+    var len = firstLen;
+    var descending = false;
+    loop {
+      if (len >= longRun) {
+        if (descending) reverse(array, start, start +% len -% 1);
+        return (start, len)
+      };
+      if (len > 0) start +%= if (len > longRun / 2) len else longRun / 2;
+      if (start > size -% longRun) return (size, 0);
+      let (l, d) = runLength(array, compare, start, size);
+      len := l;
+      descending := d
     }
   };
 
   // Merges neighbouring sorted pieces in pairs, round by round, until one
   // is left; with at most 17 pieces that is close enough to an optimal
-  // merge order. The pieces must be adjacent and in order; `starts` and
-  // `lengths` are overwritten. `buffer` must hold the shorter side of
-  // every merge.
-  func mergePieces<T>(array : [var T], buffer : [var T], compare : (T, T) -> Order.Order, starts : [var Nat32], lengths : [var Nat32], pieces : Nat) {
+  // merge order. Piece i has lengths[i] elements and starts where piece
+  // i - 1 ends; `lengths` is overwritten. `buffer` must hold the shorter
+  // side of every merge.
+  func mergePieces<T>(array : [var T], buffer : [var T], compare : (T, T) -> Order.Order, lengths : [var Nat32], pieces : Nat) {
     var count = pieces;
     while (count > 1) {
       var i = 0;
       var j = 0;
+      var from : Nat32 = 0;
       while (i < count) {
-        starts[j] := starts[i];
-        lengths[j] := lengths[i];
+        var n = lengths[i];
         if (i + 1 < count) {
-          let mid = starts[i + 1];
-          mergeRuns(array, buffer, compare, starts[i], mid, mid +% lengths[i + 1]);
-          lengths[j] +%= lengths[i + 1]
+          let mid = from +% n;
+          let m = lengths[i + 1];
+          mergeRuns(array, buffer, compare, from, mid, mid +% m);
+          n +%= m
         };
+        lengths[j] := n;
+        from +%= n;
         i += 2;
         j += 1
       };
@@ -342,20 +346,17 @@ module {
     }
   };
 
-  // Returns the length of the run that starts at `start`: the longest
-  // stretch that is non-decreasing, or strictly decreasing, whichever the
-  // first two elements begin. A strictly decreasing run of at least `keep`
-  // elements is reversed in place, so that it can be kept; a shorter one is
-  // left as it is, because it will be sorted anyway.
+  // Returns the length of the run that starts at `start`, the longest
+  // stretch that is non-decreasing or strictly decreasing, whichever the
+  // first two elements begin, and whether it is decreasing.
   //
-  // The scan is the whole cost of a sorted array, so each step reads only
-  // the next element: the one before it, array[k], is kept in `prev`. The
-  // result of `compare` is switched on directly rather than passed to
-  // isLess, because the compiler does not inline isLess. Together the two
-  // make the scan about a sixth cheaper.
-  func runLength<T>(array : [var T], compare : (T, T) -> Order.Order, start : Nat32, size : Nat32, keep : Nat32) : Nat32 {
+  // The look for runs is the whole cost of a sorted array, so each step
+  // reads only the next element: the one before it, array[k], is kept in
+  // `prev`. The result of `compare` is switched on directly rather than
+  // passed to isLess, which the compiler does not inline.
+  func runLength<T>(array : [var T], compare : (T, T) -> Order.Order, start : Nat32, size : Nat32) : (Nat32, Bool) {
     let last = size -% 1;
-    if (start == last) return 1;
+    if (start == last) return (1, false);
     var k = start +% 1;
     var prev = array[nat(k)];
     if (isLess(compare(prev, array[nat(start)]))) {
@@ -366,7 +367,7 @@ module {
           case _ break scan
         }
       };
-      if (k +% 1 -% start >= keep) reverse(array, start, k)
+      (k +% 1 -% start, true)
     } else {
       label scan while (k < last) {
         let next = array[nat(k +% 1)];
@@ -374,9 +375,9 @@ module {
           case (#less) break scan;
           case _ { k +%= 1; prev := next }
         }
-      }
-    };
-    k +% 1 -% start
+      };
+      (k +% 1 -% start, false)
+    }
   };
 
   // Reverses array[from, last] in place; `last` is included.
@@ -452,6 +453,11 @@ module {
         }
       }
     }
+  };
+
+  // Sorts array[0, size), of at least 4 elements, with the merge sort alone.
+  func mergeSortWhole<T>(array : [var T], size : Nat32, compare : (T, T) -> Order.Order) {
+    mergeSortInPlace(array, Prim.Array_init(nat(size / 2), array[0]), compare, 0 : Nat32, size)
   };
 
   // The merge sort. It sorts array[from, to), of at least 4 elements, back

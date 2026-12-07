@@ -31,7 +31,7 @@ type E = (Nat, Nat);
 class Random(seed : Nat64) {
   var state = seed;
   public func below(bound : Nat) : Nat {
-    state := state *% 6364136223846793005 +% 1442695040888963407;
+    state := state *% 6_364_136_223_846_793_005 +% 1_442_695_040_888_963_407;
     (state >> 33).toNat() % bound
   }
 };
@@ -242,7 +242,7 @@ suite(
       "every size up to 300 and around powers of two, in several shapes",
       func() {
         let random = Random(7);
-        let sizes = Array.tabulate(301, func i = i).concat([511, 512, 513, 1023, 1024, 1025, 4095, 4096, 4097]);
+        let sizes = Array.tabulate(301, func i = i).concat([511, 512, 513, 1_023, 1_024, 1_025, 4_095, 4_096, 4_097]);
         for (n in sizes.values()) {
           let context = "size " # n.toText();
           checkAllSorts(context # " ascending", Array.tabulate(n, func i = i));
@@ -317,7 +317,7 @@ suite(
     test(
       "a sorted, all-equal or strictly descending array of more than 16 elements costs n - 1",
       func() {
-        let sizes = Array.tabulate(284, func i = i + 17).concat([511, 512, 513, 1000, 4096]);
+        let sizes = Array.tabulate(284, func i = i + 17).concat([511, 512, 513, 1_000, 4_096]);
         for (n in sizes.values()) {
           for ((shape, keys) in [("sorted", Array.tabulate(n, func i = i / 2)), ("all equal", Array.repeat(5, n)), ("strictly descending", Array.tabulate(n, func i = (n - i : Nat)))].values()) {
             for ((name, result) in [("VarArray.sortInPlace", inPlace(keys)), ("Array.sort", array(keys))].values()) {
@@ -337,7 +337,7 @@ suite(
         // merges, of which there are log2(p). A random array of 1,000
         // elements takes about 9,100, of 4,096 about 45,800.
         let random = Random(5);
-        for (n in [1000, 4096].values()) {
+        for (n in [1_000, 4_096].values()) {
           let m = n / 8;
           // (shape, keys, k, p)
           let shapes : [(Text, [Nat], Nat, Nat)] = [
@@ -412,7 +412,7 @@ test(
       switch shape {
         case "ascending" if (i >= q) n + q - i else i;
         case "descending" if (i >= q) n + q - i else n - i;
-        case _ if (i < n / 4 or i >= q) (i * 7919) % n else i
+        case _ if (i < n / 4 or i >= q) (i * 7_919) % n else i
       }
     };
     for (n in Nat.range(17, 200)) {

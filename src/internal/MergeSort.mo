@@ -91,7 +91,7 @@ module {
   // that it does not look at it again. The sorted copy is turned into an
   // immutable array at the end.
   public func sortArray<T>(array : [T], compare : (T, T) -> Order.Order) : [T] {
-    let size = Prim.natToNat32(array.size());
+    let size : Nat32 = Prim.natToNat32(array.size());
     if (size <= 1) return array;
     if (size <= noScanSize) {
       let dest = Prim.Array_init(nat(size), array[0]);
@@ -107,10 +107,11 @@ module {
       };
       return Prim.Array_tabulate(nat(size), func i = dest[i])
     };
-    let last = size -% 1;
-    // the first pair, compared to choose the direction, is in the run
+    let last : Nat32 = size -% 1;
+    // The first pair, compared to choose the direction, is in the run.
     var k : Nat32 = 1;
-    // array[k], kept so that each step reads one element (see runLength)
+    // The element array[k], kept so that each step reads one element (see
+    // runLength).
     var prev = array[1];
     let descending = isLess(compare(prev, array[0]));
     if (descending) {
@@ -169,7 +170,7 @@ module {
   func naturalSort<T>(array : [var T], size : Nat32, compare : (T, T) -> Order.Order, firstRun : Nat32) {
     let longRun : Nat32 = if (size < 64) (if (size / 4 > 9) size / 4 else 9) else if (size / 8 > 32) size / 8 else 32;
 
-    // the run at the start, checked before anything is allocated
+    // The run at the start, checked before anything is allocated.
     let (len, descending) = if (firstRun > 0) (firstRun, false) else runLength(array, compare, 0 : Nat32, size);
     if (len < longRun) {
       if (size < 64) {
@@ -186,9 +187,9 @@ module {
       return
     };
 
-    // below 64 elements only the run at the start is kept: sort the rest and
-    // merge the two
-    let rest = size -% len;
+    // Below 64 elements only the run at the start is kept: sort the rest and
+    // merge the two.
+    let rest : Nat32 = size -% len;
     let buffer = Prim.Array_init(nat(if (len >= rest) rest else if (len > rest / 2) len else rest / 2), array[0]);
     if (rest > 8) {
       mergeSortInPlace(array, buffer, compare, len, size)
@@ -230,12 +231,12 @@ module {
     var stretchNeed : Nat32 = 0;
     var i = 0;
     while (i < count) {
-      let n = lengths[i];
+      let n : Nat32 = lengths[i];
       if (n > longest) longest := n;
       if (stretch[i] and n / 2 > stretchNeed) stretchNeed := n / 2;
       i += 1
     };
-    let mergeNeed = if (size -% longest < size / 2) size -% longest else size / 2;
+    let mergeNeed : Nat32 = if (size -% longest < size / 2) size -% longest else size / 2;
     let buffer = Prim.Array_init(nat(if (stretchNeed > mergeNeed) stretchNeed else mergeNeed), array[0]);
 
     sortStretches(array, buffer, compare, lengths, stretch, count);
@@ -246,8 +247,8 @@ module {
   // how many there are: the kept runs, the first of which starts at
   // `firstStart` and has `firstLen` elements, and the stretches between them.
   func findPieces<T>(array : [var T], compare : (T, T) -> Order.Order, size : Nat32, longRun : Nat32, firstStart : Nat32, firstLen : Nat32, lengths : [var Nat32], stretch : [var Bool]) : Nat {
-    var start = firstStart;
-    var len = firstLen;
+    var start : Nat32 = firstStart;
+    var len : Nat32 = firstLen;
     var count = 0;
     var end : Nat32 = 0; // the pieces so far cover array[0, end)
     while (len > 0) {
@@ -277,7 +278,7 @@ module {
     var from : Nat32 = 0;
     var i = 0;
     while (i < count) {
-      let n = lengths[i];
+      let n : Nat32 = lengths[i];
       if (stretch[i]) {
         if (n > 8) {
           mergeSortInPlace(array, buffer, compare, from, from +% n)
@@ -303,8 +304,8 @@ module {
   // elements are left, since no run there can be kept. longRun <= size, so
   // size - longRun does not wrap.
   func nextRun<T>(array : [var T], compare : (T, T) -> Order.Order, size : Nat32, longRun : Nat32, from : Nat32, firstLen : Nat32) : (Nat32, Nat32) {
-    var start = from;
-    var len = firstLen;
+    var start : Nat32 = from;
+    var len : Nat32 = firstLen;
     var descending = false;
     loop {
       if (len >= longRun) {
@@ -331,10 +332,10 @@ module {
       var j = 0;
       var from : Nat32 = 0;
       while (i < count) {
-        var n = lengths[i];
+        var n : Nat32 = lengths[i];
         if (i + 1 < count) {
-          let mid = from +% n;
-          let m = lengths[i + 1];
+          let mid : Nat32 = from +% n;
+          let m : Nat32 = lengths[i + 1];
           mergeRuns(array, buffer, compare, from, mid, mid +% m);
           n +%= m
         };
@@ -356,9 +357,9 @@ module {
   // `prev`. The result of `compare` is switched on directly rather than
   // passed to isLess, which the compiler does not inline.
   func runLength<T>(array : [var T], compare : (T, T) -> Order.Order, start : Nat32, size : Nat32) : (Nat32, Bool) {
-    let last = size -% 1;
+    let last : Nat32 = size -% 1;
     if (start == last) return (1, false);
-    var k = start +% 1;
+    var k : Nat32 = start +% 1;
     var prev = array[nat(k)];
     if (isLess(compare(prev, array[nat(start)]))) {
       label scan while (k < last) {
@@ -383,8 +384,8 @@ module {
 
   // Reverses array[from, last] in place; `last` is included.
   func reverse<T>(array : [var T], from : Nat32, last : Nat32) {
-    var i = from;
-    var j = last;
+    var i : Nat32 = from;
+    var j : Nat32 = last;
     while (i < j) {
       let t = array[nat(i)];
       array[nat(i)] := array[nat(j)];
@@ -410,7 +411,7 @@ module {
   // the array that have not been read yet. On equal elements the one from
   // the first piece goes first, so the merge is stable.
   func mergeRuns<T>(array : [var T], buffer : [var T], compare : (T, T) -> Order.Order, from : Nat32, mid : Nat32, to : Nat32) {
-    // already in order
+    // Already in order.
     if (not isLess(compare(array[nat(mid)], array[nat(mid -% 1)]))) return;
     if (mid -% from <= to -% mid) {
       var i : Nat32 = 0;
@@ -427,7 +428,7 @@ module {
       j +%= 1
     };
     var i = mid; // array[from, i) is not merged yet
-    var pos = to;
+    var pos : Nat32 = to;
     var iElem = array[nat(i -% 1)];
     var jElem = buffer[nat(j -% 1)];
     label L loop {
@@ -437,7 +438,7 @@ module {
           array[nat(pos)] := iElem;
           i -%= 1;
           if (i == from) {
-            // the rest of the buffer goes to the front
+            // The rest of the buffer goes to the front.
             while (j > 0) {
               j -%= 1;
               array[nat(from +% j)] := buffer[nat(j)]
@@ -476,13 +477,13 @@ module {
   // part of the buffer a call writes to is never used by another call at
   // the same time.
   func mergeSortInPlace<T>(array : [var T], buffer : [var T], compare : (T, T) -> Order.Order, from : Nat32, to : Nat32) {
-    let size = to -% from;
+    let size : Nat32 = to -% from;
     debug assert size >= 4;
     if (size <= 8) {
       InsertionSort.insertionSortSmall(array, array, compare, from, size);
       return
     };
-    let mid = from +% size / 2;
+    let mid : Nat32 = from +% size / 2;
     mergeSortInPlace(array, buffer, compare, mid, to);
     mergeSortToBuffer(array, buffer, compare, from, mid, 0 : Nat32);
     mergeFromBuffer(array, buffer, compare, from, mid, to)
@@ -494,14 +495,14 @@ module {
   // half into the buffer just after where the lower half will go, and
   // mergeIntoBuffer merges the two into buffer[offset, ...).
   func mergeSortToBuffer<T>(array : [var T], buffer : [var T], compare : (T, T) -> Order.Order, from : Nat32, to : Nat32, offset : Nat32) {
-    let size = to -% from;
+    let size : Nat32 = to -% from;
     debug assert size >= 4;
     if (size <= 8) {
       InsertionSort.insertionSortSmallMove(array, buffer, compare, from, size, offset);
       return
     };
-    let half = size / 2;
-    let mid = from +% half;
+    let half : Nat32 = size / 2;
+    let mid : Nat32 = from +% half;
     mergeSortInPlace(array, buffer, compare, from, mid);
     mergeSortToBuffer(array, buffer, compare, mid, to, offset +% half);
     mergeIntoBuffer(array, buffer, compare, from, mid, size, offset)
@@ -519,10 +520,10 @@ module {
   func mergeFromBuffer<T>(array : [var T], buffer : [var T], compare : (T, T) -> Order.Order, from : Nat32, mid : Nat32, to : Nat32) {
     debug assert from < mid;
     debug assert mid < to;
-    let len = mid -% from;
-    var pos = from;
-    var i = 0 : Nat32;
-    var j = mid;
+    let len : Nat32 = mid -% from;
+    var pos : Nat32 = from;
+    var i : Nat32 = 0;
+    var j : Nat32 = mid;
 
     var iElem = buffer[nat(i)];
     var jElem = array[nat(j)];
@@ -568,11 +569,11 @@ module {
   func mergeIntoBuffer<T>(array : [var T], buffer : [var T], compare : (T, T) -> Order.Order, from : Nat32, mid : Nat32, size : Nat32, offset : Nat32) {
     debug assert from < mid;
     debug assert mid < from +% size;
-    let len = mid -% from;
-    var pos = offset;
-    var i = from;
-    var j = offset +% len;
-    let jEnd = offset +% size;
+    let len : Nat32 = mid -% from;
+    var pos : Nat32 = offset;
+    var i : Nat32 = from;
+    var j : Nat32 = offset +% len;
+    let jEnd : Nat32 = offset +% size;
 
     var iElem = array[nat(i)];
     var jElem = buffer[nat(j)];

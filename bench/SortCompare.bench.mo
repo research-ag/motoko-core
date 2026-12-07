@@ -18,9 +18,9 @@ module {
     let sizes = [12, 24, 1_000, 100_000];
     let calls = [1_000, 1_000, 1, 1];
 
-    var state : Nat64 = 0x5f5f5f5f5f5f5f5f;
+    var state : Nat64 = 0x5f5f_5f5f_5f5f_5f5f;
     func next() : Nat32 {
-      state := state *% 6364136223846793005 +% 1442695040888963407;
+      state := state *% 6_364_136_223_846_793_005 +% 1_442_695_040_888_963_407;
       Nat64.toNat32(state >> 32)
     };
 

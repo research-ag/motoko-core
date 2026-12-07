@@ -37,7 +37,7 @@ module {
     type Record = { key : Nat; id : Nat };
     func byKey(a : Record, b : Record) : { #less; #equal; #greater } = Nat.compare(a.key, b.key);
 
-    let rng = Random.seed(0x5f5f5f5f5f5f5f5f);
+    let rng = Random.seed(0x5f5f_5f5f_5f5f_5f5f);
     func random(bound : Nat64) : Nat32 = Nat64.toNat32(rng.nat64() % bound);
 
     // the first `percent`% of n ascending, the rest random keys

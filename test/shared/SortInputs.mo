@@ -8,12 +8,12 @@ import Array "../../src/Array";
 import VarArray "../../src/VarArray";
 
 module {
-  public let sizes : [Nat] = [0, 1, 2, 3, 8, 9, 16, 17, 40, 63, 64, 100, 1000];
+  public let sizes : [Nat] = [0, 1, 2, 3, 8, 9, 16, 17, 40, 63, 64, 100, 1_000];
 
   /// (description, keys) for every size and shape.
   public func inputs() : [(Text, [Nat])] {
     let shapes : [(Text, Nat -> [Nat])] = [
-      ("scrambled with duplicates", func n = Array.tabulate(n, func i = (i * 7919 + 13) % 101)),
+      ("scrambled with duplicates", func n = Array.tabulate(n, func i = (i * 7_919 + 13) % 101)),
       ("sorted", func n = Array.tabulate(n, func i = i / 2)),
       ("strictly descending", func n = Array.tabulate(n, func i = (n - i : Nat))),
       ("sorted, then 3 smaller appended", func n = Array.tabulate(n, func i = if (i + 3 < n) i + 3 else (n - i : Nat))),

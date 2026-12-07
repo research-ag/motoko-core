@@ -28,9 +28,9 @@ module {
 
     // inputs are built once, outside the measured runner
     let calls = 1_000;
-    var state : Nat64 = 12345;
+    var state : Nat64 = 12_345;
     func next() : Nat32 {
-      state := state *% 6364136223846793005 +% 1442695040888963407;
+      state := state *% 6_364_136_223_846_793_005 +% 1_442_695_040_888_963_407;
       Nat64.toNat32(state >> 32)
     };
     let random = sizes.map(func n = Array.tabulate(calls, func _ = Array.tabulate(n, func i = record(next(), i))));

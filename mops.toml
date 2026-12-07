@@ -1,6 +1,6 @@
 [package]
 name = "core"
-version = "2.7.1"
+version = "2.7.2"
 description = "The Motoko standard library"
 repository = "https://github.com/caffeinelabs/motoko-core"
 keywords = [ "core", "base", "data-structure", "stable-memory", "persistent" ]
@@ -18,7 +18,7 @@ moc = "1.6.0"
 [toolchain]
 moc = "2.2.4"
 wasmtime = "44.0.0"
-pocket-ic = "12.0.0"
+pocket-ic = "15.0.0"
 mo-fmt = "0.4.0"
 
 [moc]

@@ -53,6 +53,15 @@ module {
   // on a small array that is a large share of the cost.
   let noScanSize : Nat32 = 16;
 
+  // Whether `compare` returned #less. It is a switch rather than
+  // `order == #less`, because `==` on a variant calls the compiler's generic
+  // equality, which costs more than checking the tag. The compiler does not
+  // inline it, so the loops that compare once per element switch directly.
+  func isLess(order : Order.Order) : Bool = switch order {
+    case (#less) true;
+    case _ false
+  };
+
   // Sorts array[0, size) in place and leaves the rest of the array as it is:
   // insertion sort up to 8 elements, the merge sort alone up to noScanSize,
   // naturalSort above. Iter.sort passes the number of elements it collected
@@ -381,15 +390,6 @@ module {
       i +%= 1;
       j -%= 1
     }
-  };
-
-  // Whether `compare` returned #less. It is a switch rather than
-  // `order == #less`, because `==` on a variant calls the compiler's generic
-  // equality, which costs more than checking the tag. The compiler does not
-  // inline it, so the loops that compare once per element switch directly.
-  func isLess(order : Order.Order) : Bool = switch order {
-    case (#less) true;
-    case _ false
   };
 
   // Merges the neighbouring sorted pieces array[from, mid) and

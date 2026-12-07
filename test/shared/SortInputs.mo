@@ -16,6 +16,7 @@ module {
       ("scrambled with duplicates", func n = Array.tabulate(n, func i = (i * 7_919 + 13) % 101)),
       ("sorted", func n = Array.tabulate(n, func i = i / 2)),
       ("strictly descending", func n = Array.tabulate(n, func i = (n - i : Nat))),
+      ("descending with ties", func n = Array.tabulate(n, func i = (n - i : Nat) / 2)),
       ("sorted, then 3 smaller appended", func n = Array.tabulate(n, func i = if (i + 3 < n) i + 3 else (n - i : Nat))),
       ("4 sorted blocks", func n = Array.tabulate(n, func i = i % (n / 4 + 1))),
       ("strictly descending, then ascending", func n = Array.tabulate(n, func i = if (i < n / 2) (n - i : Nat) else i))

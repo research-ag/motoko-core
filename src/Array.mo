@@ -226,7 +226,7 @@ module {
   /// assert sorted == [2, 4, 6];
   /// ```
   /// Runtime: O(size * log(size)). Input that is largely in order is sorted faster: an array
-  /// that is already sorted, or in strictly descending order, takes O(size), and a sorted array
+  /// that is already sorted, or in descending order, takes O(size), and a sorted array
   /// with `k` elements appended takes O(size + k * log(k)). A few sorted arrays joined together
   /// are also sorted faster than an array in random order.
   ///

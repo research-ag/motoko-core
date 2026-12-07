@@ -260,6 +260,17 @@ suite(
             }
           };
           checkAllSorts(context # " descending, then ascending", Array.tabulate(n, func i = if (i < n / 2) (n - i : Nat) else i));
+          // descending with equal neighbours, which a kept run must keep in
+          // their order: ties in pairs, in threes, in groups of random
+          // length, after equal keys at the start, and ascending after equal
+          // keys at the start
+          checkAllSorts(context # " descending with ties in pairs", Array.tabulate(n, func i = (n - i : Nat) / 2));
+          checkAllSorts(context # " descending with ties in threes", Array.tabulate(n, func i = (n - i : Nat) / 3));
+          let groups = Array.tabulate(n, func _ = random.below(4));
+          var key = 4 * n;
+          checkAllSorts(context # " descending with random ties", Array.tabulate(n, func i { if (groups[i] == 0) key -= 1; key }));
+          checkAllSorts(context # " equal, then descending", Array.tabulate(n, func i = if (i < n / 3) n else (n - i : Nat)));
+          checkAllSorts(context # " equal, then ascending", Array.tabulate(n, func i = if (i < n / 3) 0 else i));
           // runs anywhere: sorted blocks of 2, 3 and 7 with keys that tie
           // across blocks, ascending and strictly descending runs of 40 and
           // 100, and a sorted array with a few random keys in the middle
@@ -268,7 +279,8 @@ suite(
           };
           for (run in [40, 100].values()) {
             checkAllSorts(context # " ascending runs of " # run.toText(), Array.tabulate(n, func i = (i % run) / 2));
-            checkAllSorts(context # " descending runs of " # run.toText(), Array.tabulate(n, func i = (run - i % run : Nat) + (i / run) % 3))
+            checkAllSorts(context # " descending runs of " # run.toText(), Array.tabulate(n, func i = (run - i % run : Nat) + (i / run) % 3));
+            checkAllSorts(context # " descending runs with ties of " # run.toText(), Array.tabulate(n, func i = (run - i % run : Nat) / 2 + (i / run) % 3))
           };
           checkAllSorts(context # " sorted with keys inserted in the middle", Array.tabulate(n, func i = if (i % 97 == 50) random.below(n + 1) else i));
           // a sorted or strictly descending prefix around the length from
@@ -277,7 +289,8 @@ suite(
           if (n >= 16) for (p in [9, n / 16, (n / 8 - 1 : Nat), n / 8, n / 8 + 1, n / 4, n / 3, (n / 2 - 1 : Nat)].values()) {
             if (p < n) {
               checkAllSorts(context # " ascending prefix of " # p.toText(), Array.tabulate(n, func i = if (i < p) i / 3 else random.below(p / 3 + 1)));
-              checkAllSorts(context # " descending prefix of " # p.toText(), Array.tabulate(n, func i = if (i < p) (p - i : Nat) else random.below(p + 2)))
+              checkAllSorts(context # " descending prefix of " # p.toText(), Array.tabulate(n, func i = if (i < p) (p - i : Nat) else random.below(p + 2)));
+              checkAllSorts(context # " descending prefix with ties of " # p.toText(), Array.tabulate(n, func i = if (i < p) (p - i : Nat) / 2 else random.below(p / 2 + 2)))
             }
           };
           checkAllSorts(context # " descending, then one larger", Array.tabulate(n, func i = if (i + 1 < n) (n - i : Nat) else n + 1))
@@ -322,6 +335,21 @@ suite(
           for ((shape, keys) in [("sorted", Array.tabulate(n, func i = i / 2)), ("all equal", Array.repeat(5, n)), ("strictly descending", Array.tabulate(n, func i = (n - i : Nat)))].values()) {
             for ((name, result) in [("VarArray.sortInPlace", inPlace(keys)), ("Array.sort", array(keys))].values()) {
               if (result != (n - 1 : Nat)) Runtime.trap(name # ", " # shape # ", size " # n.toText() # ": " # result.toText() # " comparisons")
+            }
+          }
+        }
+      }
+    );
+
+    test(
+      "a descending array with ties of more than 16 elements costs 2 * (n - 1)",
+      func() {
+        // n - 1 to find the run, n - 1 to put the ties back in order
+        let sizes = Array.tabulate(284, func i = i + 17).concat([511, 512, 513, 1_000, 4_096]);
+        for (n in sizes.values()) {
+          for ((shape, keys) in [("ties in pairs", Array.tabulate(n, func i = (n - i : Nat) / 2)), ("equal, then strictly descending", Array.tabulate(n, func i = if (i < 3) n else (n - i : Nat)))].values()) {
+            for ((name, result) in [("VarArray.sortInPlace", inPlace(keys)), ("Array.sort", array(keys))].values()) {
+              if (result != 2 * (n - 1 : Nat)) Runtime.trap(name # ", " # shape # ", size " # n.toText() # ": " # result.toText() # " comparisons")
             }
           }
         }

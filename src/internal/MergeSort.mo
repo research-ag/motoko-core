@@ -29,7 +29,8 @@
 //   sorted array with a few elements appended, two sorted arrays put one
 //   after the other, an array sorted the other way round. naturalSort first
 //   looks for runs, stretches of the array that are already in order or in
-//   strictly reverse order; it reverses the long reverse ones in place. It
+//   reverse order; it reverses the long reverse ones in place, keeping equal
+//   elements in their order. It
 //   keeps the long runs as they are, sorts the stretches between them with
 //   mergeSortInPlace, and then merges the sorted pieces with mergeRuns. A
 //   sorted array costs n - 1 comparisons and no writes, and a random one
@@ -87,8 +88,9 @@ module {
   // sorted array is returned as it is, which is safe because it is
   // immutable, and a strictly descending one is returned reversed. Any other
   // array is copied, with a descending run at the start reversed on the
-  // way, and sorted by naturalSort, which is told the length of the run so
-  // that it does not look at it again. The sorted copy is turned into an
+  // way (and its equal elements put back in order, see restoreTies), and
+  // sorted by naturalSort, which is told the length of the run so that it
+  // does not look at it again. The sorted copy is turned into an
   // immutable array at the end.
   public func sortArray<T>(array : [T], compare : (T, T) -> Order.Order) : [T] {
     let size : Nat32 = Prim.natToNat32(array.size());
@@ -108,30 +110,47 @@ module {
       return Prim.Array_tabulate(nat(size), func i = dest[i])
     };
     let last : Nat32 = size -% 1;
-    // The first pair, compared to choose the direction, is in the run.
+    // The run at the start, found as runLength finds it; array[k] is its
+    // last element so far, kept in `prev` (see runLength).
     var k : Nat32 = 1;
-    // The element array[k], kept so that each step reads one element (see
-    // runLength).
     var prev = array[1];
-    let descending = isLess(compare(prev, array[0]));
-    if (descending) {
-      label scan while (k < last) {
-        let next = array[nat(k +% 1)];
-        switch (compare(next, prev)) {
-          case (#less) { k +%= 1; prev := next };
-          case _ break scan
-        }
+    var order = compare(prev, array[0]);
+    label equal while (k < last) {
+      switch order {
+        case (#equal) {};
+        case _ break equal
       };
-      if (k == last) return Prim.Array_tabulate(nat(size), func i = array[nat(last) - i])
-    } else {
-      label scan while (k < last) {
-        let next = array[nat(k +% 1)];
-        switch (compare(next, prev)) {
-          case (#less) break scan;
-          case _ { k +%= 1; prev := next }
-        }
+      let next = array[nat(k +% 1)];
+      order := compare(next, prev);
+      k +%= 1;
+      prev := next
+    };
+    var descending = false;
+    var ties = false;
+    switch order {
+      case (#less) {
+        descending := true;
+        ties := k > 1;
+        label scan while (k < last) {
+          let next = array[nat(k +% 1)];
+          switch (compare(next, prev)) {
+            case (#less) { k +%= 1; prev := next };
+            case (#equal) { k +%= 1; prev := next; ties := true };
+            case (#greater) break scan
+          }
+        };
+        if (k == last and not ties) return Prim.Array_tabulate(nat(size), func i = array[nat(last) - i])
       };
-      if (k == last) return array
+      case _ {
+        label scan while (k < last) {
+          let next = array[nat(k +% 1)];
+          switch (compare(next, prev)) {
+            case (#less) break scan;
+            case _ { k +%= 1; prev := next }
+          }
+        };
+        if (k == last) return array
+      }
     };
     let dest = Prim.Array_init(nat(size), array[0]);
     var i : Nat32 = 0;
@@ -139,7 +158,10 @@ module {
       while (i <= k) {
         dest[nat(i)] := array[nat(k -% i)];
         i +%= 1
-      }
+      };
+      // Equal elements are kept in their order even if naturalSort does not
+      // keep the run, so that the sort stays stable.
+      if (ties) restoreTies(dest, compare, 0 : Nat32, k)
     };
     while (i < size) {
       dest[nat(i)] := array[nat(i)];
@@ -153,10 +175,10 @@ module {
   // the runs already in it. `firstRun` is the length of a non-decreasing run
   // known to be at the start, or 0 if none is known.
   //
-  // A run is a stretch of the array that is non-decreasing, or strictly
-  // decreasing; a kept decreasing run is reversed in place. It must be
-  // strictly decreasing, because reversing a run with equal elements would
-  // change their order and the sort would not be stable.
+  // A run is a stretch of the array that is non-decreasing, or
+  // non-increasing; a kept non-increasing run is reversed in place. Equal
+  // elements in it would then be in reverse order, so each group of them is
+  // reversed back (restoreTies), and the sort stays stable.
   //
   // Only long runs are kept: at least `longRun` elements, which is an eighth
   // of the array but at least 32. Merging a short run with the rest costs
@@ -171,14 +193,15 @@ module {
     let longRun : Nat32 = if (size < 64) (if (size / 4 > 9) size / 4 else 9) else if (size / 8 > 32) size / 8 else 32;
 
     // The run at the start, checked before anything is allocated.
-    let (len, descending) = if (firstRun > 0) (firstRun, false) else runLength(array, compare, 0 : Nat32, size);
+    let (len, direction) = if (firstRun > 0) (firstRun, #ascending : Direction) else runLength(array, compare, 0 : Nat32, size);
     if (len < longRun) {
       if (size < 64) {
         mergeSortWhole(array, size, compare);
         return
       }
-    } else if (descending) {
-      reverse(array, 0 : Nat32, len -% 1)
+    } else switch direction {
+      case (#ascending) {};
+      case _ straighten(array, compare, 0 : Nat32, len -% 1, direction)
     };
     if (len == size) return;
 
@@ -292,7 +315,7 @@ module {
   };
 
   // Returns the start and the length of the first run of at least longRun
-  // elements from `from` on, reversed if it is decreasing, or length 0 if
+  // elements from `from` on, put in non-decreasing order, or length 0 if
   // there is none. `firstLen`, if not 0, is the length of the run at `from`,
   // already measured.
   //
@@ -306,17 +329,17 @@ module {
   func nextRun<T>(array : [var T], compare : (T, T) -> Order.Order, size : Nat32, longRun : Nat32, from : Nat32, firstLen : Nat32) : (Nat32, Nat32) {
     var start : Nat32 = from;
     var len : Nat32 = firstLen;
-    var descending = false;
+    var direction : Direction = #ascending;
     loop {
       if (len >= longRun) {
-        if (descending) reverse(array, start, start +% len -% 1);
+        straighten(array, compare, start, start +% len -% 1, direction);
         return (start, len)
       };
       if (len > 0) start +%= if (len > longRun / 2) len else longRun / 2;
       if (start > size -% longRun) return (size, 0);
       let (l, d) = runLength(array, compare, start, size);
       len := l;
-      descending := d
+      direction := d
     }
   };
 
@@ -348,38 +371,96 @@ module {
     }
   };
 
-  // Returns the length of the run that starts at `start`, the longest
-  // stretch that is non-decreasing or strictly decreasing, whichever the
-  // first two elements begin, and whether it is decreasing.
+  // The direction of a run: non-decreasing, strictly decreasing, or
+  // non-increasing with equal neighbours somewhere.
+  type Direction = { #ascending; #descending; #descendingWithTies };
+
+  // Returns the length of the run that starts at `start` and its direction.
+  // The run is the longest stretch that is non-decreasing or non-increasing,
+  // whichever the first two unequal elements begin; equal elements before
+  // them belong to it either way. An array whose elements are all equal is
+  // one non-decreasing run.
   //
   // The look for runs is the whole cost of a sorted array, so each step
   // reads only the next element: the one before it, array[k], is kept in
   // `prev`. The result of `compare` is switched on directly rather than
   // passed to isLess, which the compiler does not inline.
-  func runLength<T>(array : [var T], compare : (T, T) -> Order.Order, start : Nat32, size : Nat32) : (Nat32, Bool) {
+  func runLength<T>(array : [var T], compare : (T, T) -> Order.Order, start : Nat32, size : Nat32) : (Nat32, Direction) {
     let last : Nat32 = size -% 1;
-    if (start == last) return (1, false);
+    if (start == last) return (1, #ascending);
     var k : Nat32 = start +% 1;
     var prev = array[nat(k)];
-    if (isLess(compare(prev, array[nat(start)]))) {
-      label scan while (k < last) {
-        let next = array[nat(k +% 1)];
-        switch (compare(next, prev)) {
-          case (#less) { k +%= 1; prev := next };
-          case _ break scan
-        }
+    var order = compare(prev, array[nat(start)]);
+    // Equal elements at the start, until the direction shows.
+    label equal while (k < last) {
+      switch order {
+        case (#equal) {};
+        case _ break equal
       };
-      (k +% 1 -% start, true)
-    } else {
-      label scan while (k < last) {
-        let next = array[nat(k +% 1)];
-        switch (compare(next, prev)) {
-          case (#less) break scan;
-          case _ { k +%= 1; prev := next }
-        }
+      let next = array[nat(k +% 1)];
+      order := compare(next, prev);
+      k +%= 1;
+      prev := next
+    };
+    switch order {
+      case (#less) {
+        var ties = k -% start > 1;
+        label scan while (k < last) {
+          let next = array[nat(k +% 1)];
+          switch (compare(next, prev)) {
+            case (#less) { k +%= 1; prev := next };
+            case (#equal) { k +%= 1; prev := next; ties := true };
+            case (#greater) break scan
+          }
+        };
+        (k +% 1 -% start, if ties #descendingWithTies else #descending)
       };
-      (k +% 1 -% start, false)
+      case _ {
+        label scan while (k < last) {
+          let next = array[nat(k +% 1)];
+          switch (compare(next, prev)) {
+            case (#less) break scan;
+            case _ { k +%= 1; prev := next }
+          }
+        };
+        (k +% 1 -% start, #ascending)
+      }
     }
+  };
+
+  // Puts the run array[from, last] (`last` included), found by runLength
+  // with direction `direction`, in non-decreasing order, keeping equal
+  // elements in their order.
+  func straighten<T>(array : [var T], compare : (T, T) -> Order.Order, from : Nat32, last : Nat32, direction : Direction) {
+    switch direction {
+      case (#ascending) {};
+      case (#descending) reverse(array, from, last);
+      case (#descendingWithTies) {
+        reverse(array, from, last);
+        restoreTies(array, compare, from, last)
+      }
+    }
+  };
+
+  // array[from, last] (`last` included) is non-decreasing, and each group
+  // of equal elements in it is in reverse order: a non-increasing run that
+  // was reversed. Reverses every group back, so that equal elements are in
+  // their original order and the sort stays stable. It costs one more
+  // comparison per element, paid only by runs with equal neighbours.
+  func restoreTies<T>(array : [var T], compare : (T, T) -> Order.Order, from : Nat32, last : Nat32) {
+    var group : Nat32 = from; // the first element of the current group
+    var k : Nat32 = from +% 1;
+    var prev = array[nat(from)];
+    while (k <= last) {
+      let next = array[nat(k)];
+      if (isLess(compare(prev, next))) {
+        if (k -% group > 1) reverse(array, group, k -% 1);
+        group := k
+      };
+      prev := next;
+      k +%= 1
+    };
+    if (last > group) reverse(array, group, last)
   };
 
   // Reverses array[from, last] in place; `last` is included.

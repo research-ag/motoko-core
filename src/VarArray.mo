@@ -199,7 +199,7 @@ module {
   /// assert sorted.equal([var 2, 4, 6], Nat.equal);
   /// ```
   /// Runtime: O(size * log(size)). Input that is largely in order is sorted faster: an array
-  /// that is already sorted, or in strictly descending order, takes O(size), and a sorted array
+  /// that is already sorted, or in descending order, takes O(size), and a sorted array
   /// with `k` elements appended takes O(size + k * log(k)). A few sorted arrays joined together
   /// are also sorted faster than an array in random order.
   ///
@@ -222,11 +222,11 @@ module {
   /// assert array.equal([var 2, 4, 6], Nat.equal);
   /// ```
   /// Runtime: O(size * log(size)). Input that is largely in order is sorted faster: an array
-  /// that is already sorted, or in strictly descending order, takes O(size), and a sorted array
+  /// that is already sorted, or in descending order, takes O(size), and a sorted array
   /// with `k` elements appended takes O(size + k * log(k)). A few sorted arrays joined together
   /// are also sorted faster than an array in random order.
   ///
-  /// Space: O(size). O(1) for an array that is already sorted, or in strictly descending order,
+  /// Space: O(size). O(1) for an array that is already sorted, or in descending order,
   /// and O(k) for a sorted array with `k` elements appended.
   /// *Runtime and space assumes that `compare` runs in O(1) time and space.
   public func sortInPlace<T>(self : [var T], compare : (implicit : (T, T) -> Order.Order)) : () {

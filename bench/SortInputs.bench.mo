@@ -11,7 +11,7 @@ module {
   public func init() : Bench.V1 {
     let schema : Bench.Schema = {
       name = "VarArray.sortInPlace by input";
-      description = "`VarArray.sortInPlace` on records `{ key : Nat; id : Nat }` with `func (a, b) = Nat.compare(a.key, b.key)`, on inputs of different shapes: random keys, already sorted, sorted with 10 random keys appended (a sorted array after a few additions), reversed, reversed with one larger key appended, the first 70%, 30%, 15% or 5% sorted and the rest random, 8 distinct keys, all keys equal, four sorted blocks one after another, a sorted array whose middle 10% is random, and a sorted array with one key in the middle changed. Each cell sorts its own array, built before the measurement.";
+      description = "`VarArray.sortInPlace` on records `{ key : Nat; id : Nat }` with `func (a, b) = Nat.compare(a.key, b.key)`, on inputs of different shapes: random keys, already sorted, sorted with 10 random keys appended (a sorted array after a few additions), reversed, reversed with one larger key appended, the first 70%, 30%, 15% or 5% sorted and the rest random, 8 distinct keys, all keys equal, four sorted blocks one after another, a sorted array whose middle 10% is random, a sorted array with one key in the middle changed, and descending keys in pairs of equal ones (so not strictly descending). Each cell sorts its own array, built before the measurement.";
       rows = [
         "random",
         "sorted",
@@ -26,7 +26,8 @@ module {
         "all equal",
         "4 sorted blocks",
         "sorted, random middle 10%",
-        "sorted, 1 changed in the middle"
+        "sorted, 1 changed in the middle",
+        "descending with ties"
       ];
       cols = ["1_000", "100_000"]
     };
@@ -64,7 +65,8 @@ module {
         case 11 VarArray.tabulate(n, func i = Nat32.fromIntWrap((i % (n / 4)) * 4 + (i * 4 / n)));
         case 12 VarArray.tabulate(n, func i = if (i >= n * 45 / 100 and i < n * 55 / 100) random(size32.toNat64()) else Nat32.fromIntWrap(i));
         // a sorted array after one key was updated in place
-        case _ VarArray.tabulate(n, func i = if (i == n / 2) Nat32.fromIntWrap(n / 4) else Nat32.fromIntWrap(i))
+        case 13 VarArray.tabulate(n, func i = if (i == n / 2) Nat32.fromIntWrap(n / 4) else Nat32.fromIntWrap(i));
+        case _ VarArray.tabulate(n, func i = Nat32.fromIntWrap((n - i) / 2))
       }
     };
 

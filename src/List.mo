@@ -1314,7 +1314,7 @@ module {
   /// ```
   ///
   /// Runtime: O(size * log(size)). Input that is largely in order is sorted faster: a list that
-  /// is already sorted, or in strictly descending order, takes O(size), and a sorted list with
+  /// is already sorted, or in descending order, takes O(size), and a sorted list with
   /// `k` elements added at the end takes O(size + k * log(k)). A few sorted lists joined together
   /// are also sorted faster than a list in random order.
   ///
@@ -1368,7 +1368,7 @@ module {
   /// ```
   ///
   /// Runtime: O(size * log(size)). Input that is largely in order is sorted faster: a list that
-  /// is already sorted, or in strictly descending order, takes O(size), and a sorted list with
+  /// is already sorted, or in descending order, takes O(size), and a sorted list with
   /// `k` elements added at the end takes O(size + k * log(k)). A few sorted lists joined together
   /// are also sorted faster than a list in random order.
   ///

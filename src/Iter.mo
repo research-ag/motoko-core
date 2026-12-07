@@ -808,8 +808,8 @@ module {
   /// ```
   ///
   /// Runtime: O(size * log(size)), where `size` is the number of elements. Elements that come
-  /// largely in order are sorted faster: elements that are already sorted, or in strictly
-  /// descending order, take O(size), and sorted elements followed by `k` others take
+  /// largely in order are sorted faster: elements that are already sorted, or in descending
+  /// order, take O(size), and sorted elements followed by `k` others take
   /// O(size + k * log(k)).
   ///
   /// Space: O(size). Until it has returned its last element, the sorted iterator can hold

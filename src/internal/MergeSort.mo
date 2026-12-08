@@ -120,43 +120,44 @@ module {
   // because reading the elements through a function passed in would cost a
   // call per element, the whole cost of sorting a sorted array.
   func startRun<T>(array : [T], compare : (T, T) -> Order.Order, size : Nat32) : (Nat32, Direction) {
-    let last : Nat32 = size -% 1;
-    var k : Nat32 = 1;
+    let n : Nat32 = size; // A local: a Nat32 parameter is masked at every use.
+    // k is the next element to read; the run so far is array[0, k).
+    var k : Nat32 = 2;
     var prev = array[1];
     var order = compare(prev, array[0]);
     // Equal elements at the start, until the direction shows.
-    label equal while (k < last) {
+    label equal while (k < n) {
       switch order {
         case (#equal) {};
         case _ break equal
       };
-      let next = array[nat(k +% 1)];
+      let next = array[nat(k)];
       order := compare(next, prev);
       k +%= 1;
       prev := next
     };
     switch order {
       case (#less) {
-        var ties = k > 1;
-        label scan while (k < last) {
-          let next = array[nat(k +% 1)];
+        var ties = k > 2;
+        label scan while (k < n) {
+          let next = array[nat(k)];
           switch (compare(next, prev)) {
             case (#less) { k +%= 1; prev := next };
             case (#equal) { k +%= 1; prev := next; ties := true };
             case (#greater) break scan
           }
         };
-        (k +% 1, if ties #descendingWithTies else #descending)
+        (k, if ties #descendingWithTies else #descending)
       };
       case _ {
-        label scan while (k < last) {
-          let next = array[nat(k +% 1)];
+        label scan while (k < n) {
+          let next = array[nat(k)];
           switch (compare(next, prev)) {
             case (#less) break scan;
             case _ { k +%= 1; prev := next }
           }
         };
-        (k +% 1, #ascending)
+        (k, #ascending)
       }
     }
   };
@@ -413,44 +414,46 @@ module {
   // equality, which costs more than checking the tag, and the compiler does
   // not inline a helper function that would hide the switch.
   func runLength<T>(array : [var T], compare : (T, T) -> Order.Order, start : Nat32, size : Nat32) : (Nat32, Direction) {
-    let last : Nat32 = size -% 1;
-    if (start == last) return (1, #ascending);
+    let n : Nat32 = size; // A local: a Nat32 parameter is masked at every use.
+    // k is the next element to read; the run so far is array[start, k).
     var k : Nat32 = start +% 1;
+    if (k == n) return (1, #ascending);
     var prev = array[nat(k)];
     var order = compare(prev, array[nat(start)]);
+    k +%= 1;
     // Equal elements at the start, until the direction shows.
-    label equal while (k < last) {
+    label equal while (k < n) {
       switch order {
         case (#equal) {};
         case _ break equal
       };
-      let next = array[nat(k +% 1)];
+      let next = array[nat(k)];
       order := compare(next, prev);
       k +%= 1;
       prev := next
     };
     switch order {
       case (#less) {
-        var ties = k -% start > 1;
-        label scan while (k < last) {
-          let next = array[nat(k +% 1)];
+        var ties = k -% start > 2;
+        label scan while (k < n) {
+          let next = array[nat(k)];
           switch (compare(next, prev)) {
             case (#less) { k +%= 1; prev := next };
             case (#equal) { k +%= 1; prev := next; ties := true };
             case (#greater) break scan
           }
         };
-        (k +% 1 -% start, if ties #descendingWithTies else #descending)
+        (k -% start, if ties #descendingWithTies else #descending)
       };
       case _ {
-        label scan while (k < last) {
-          let next = array[nat(k +% 1)];
+        label scan while (k < n) {
+          let next = array[nat(k)];
           switch (compare(next, prev)) {
             case (#less) break scan;
             case _ { k +%= 1; prev := next }
           }
         };
-        (k +% 1 -% start, #ascending)
+        (k -% start, #ascending)
       }
     }
   };

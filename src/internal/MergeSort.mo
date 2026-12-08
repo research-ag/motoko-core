@@ -275,12 +275,12 @@ module {
     // min(size / 2, size - the longest piece).
     var longest : Nat32 = 0;
     var stretchNeed : Nat32 = 0;
-    var i = 0;
+    var i : Nat32 = 0;
     while (i < count) {
-      let n : Nat32 = lengths[i];
+      let n : Nat32 = lengths[nat(i)];
       if (n > longest) longest := n;
-      if (stretch[i] and n / 2 > stretchNeed) stretchNeed := n / 2;
-      i += 1
+      if (stretch[nat(i)] and n / 2 > stretchNeed) stretchNeed := n / 2;
+      i +%= 1
     };
     let mergeNeed : Nat32 = if (size -% longest < size / 2) size -% longest else size / 2;
     let buffer = Prim.Array_init(nat(if (stretchNeed > mergeNeed) stretchNeed else mergeNeed), array[0]);
@@ -292,40 +292,41 @@ module {
   // Writes the pieces into `lengths` and `stretch`, in order, and returns
   // how many there are: the kept runs, the first of which starts at
   // `firstStart` and has `firstLen` elements, and the stretches between them.
-  func findPieces<T>(array : [var T], compare : (T, T) -> Order.Order, size : Nat32, longRun : Nat32, firstStart : Nat32, firstLen : Nat32, lengths : [var Nat32], stretch : [var Bool]) : Nat {
+  func findPieces<T>(array : [var T], compare : (T, T) -> Order.Order, size : Nat32, longRun : Nat32, firstStart : Nat32, firstLen : Nat32, lengths : [var Nat32], stretch : [var Bool]) : Nat32 {
     var start : Nat32 = firstStart;
     var len : Nat32 = firstLen;
-    var count = 0;
+    var count : Nat32 = 0;
     var end : Nat32 = 0; // the pieces so far cover array[0, end)
     while (len > 0) {
       if (start > end) {
-        lengths[count] := start -% end;
-        stretch[count] := true;
-        count += 1
+        lengths[nat(count)] := start -% end;
+        stretch[nat(count)] := true;
+        count +%= 1
       };
-      lengths[count] := len;
-      count += 1;
+      lengths[nat(count)] := len;
+      count +%= 1;
       end := start +% len;
       let (s, l) = nextRun(array, compare, size, longRun, end, 0 : Nat32);
       start := s;
       len := l
     };
     if (size > end) {
-      lengths[count] := size -% end;
-      stretch[count] := true;
-      count += 1
+      lengths[nat(count)] := size -% end;
+      stretch[nat(count)] := true;
+      count +%= 1
     };
     count
   };
 
   // Sorts each stretch whole by the top-down merge sort, insertion sort up
   // to 8 elements. `buffer` must hold half of the longest stretch.
-  func sortStretches<T>(array : [var T], buffer : [var T], compare : (T, T) -> Order.Order, lengths : [var Nat32], stretch : [var Bool], count : Nat) {
+  func sortStretches<T>(array : [var T], buffer : [var T], compare : (T, T) -> Order.Order, lengths : [var Nat32], stretch : [var Bool], count : Nat32) {
+    let pieces : Nat32 = count; // A local: a Nat32 parameter is masked at every use.
     var from : Nat32 = 0;
-    var i = 0;
-    while (i < count) {
-      let n : Nat32 = lengths[i];
-      if (stretch[i]) {
+    var i : Nat32 = 0;
+    while (i < pieces) {
+      let n : Nat32 = lengths[nat(i)];
+      if (stretch[nat(i)]) {
         if (n > 8) {
           mergeSortInPlace(array, buffer, compare, from, from +% n)
         } else if (n > 1) {
@@ -333,7 +334,7 @@ module {
         }
       };
       from +%= n;
-      i += 1
+      i +%= 1
     }
   };
 
@@ -371,24 +372,24 @@ module {
   // merge order. Piece i has lengths[i] elements and starts where piece
   // i - 1 ends; `lengths` is overwritten. `buffer` must hold the shorter
   // side of every merge.
-  func mergePieces<T>(array : [var T], buffer : [var T], compare : (T, T) -> Order.Order, lengths : [var Nat32], pieces : Nat) {
-    var count = pieces;
+  func mergePieces<T>(array : [var T], buffer : [var T], compare : (T, T) -> Order.Order, lengths : [var Nat32], pieces : Nat32) {
+    var count : Nat32 = pieces;
     while (count > 1) {
-      var i = 0;
-      var j = 0;
+      var i : Nat32 = 0;
+      var j : Nat32 = 0;
       var from : Nat32 = 0;
       while (i < count) {
-        var n : Nat32 = lengths[i];
-        if (i + 1 < count) {
+        var n : Nat32 = lengths[nat(i)];
+        if (i +% 1 < count) {
           let mid : Nat32 = from +% n;
-          let m : Nat32 = lengths[i + 1];
+          let m : Nat32 = lengths[nat(i +% 1)];
           mergeRuns(array, buffer, compare, from, mid, mid +% m);
           n +%= m
         };
-        lengths[j] := n;
+        lengths[nat(j)] := n;
         from +%= n;
-        i += 2;
-        j += 1
+        i +%= 2;
+        j +%= 1
       };
       count := j
     }

@@ -476,8 +476,9 @@ module {
   func restoreTies<T>(array : [var T], compare : (T, T) -> Order.Order, from : Nat32, to : Nat32) {
     var group : Nat32 = from; // the first element of the current group
     var k : Nat32 = from +% 1;
+    let kEnd : Nat32 = to; // A local: a Nat32 parameter is masked at every use.
     var prev = array[nat(from)];
-    while (k < to) {
+    while (k < kEnd) {
       let next = array[nat(k)];
       switch (compare(prev, next)) {
         case (#less) {
@@ -527,21 +528,26 @@ module {
       case (#less) {};
       case _ return // Already in order.
     };
-    if (mid -% from <= to -% mid) {
+    // Locals: a Nat32 parameter is masked at every use.
+    let lo : Nat32 = from;
+    let lowLen : Nat32 = mid -% from;
+    let highLen : Nat32 = to -% mid;
+    if (lowLen <= highLen) {
       var i : Nat32 = 0;
-      while (i < mid -% from) {
-        buffer[nat(i)] := array[nat(from +% i)];
+      while (i < lowLen) {
+        buffer[nat(i)] := array[nat(lo +% i)];
         i +%= 1
       };
       mergeFromBuffer(array, buffer, compare, from, mid, to);
       return
     };
+    let high : Nat32 = mid;
     var j : Nat32 = 0;
-    while (j < to -% mid) {
-      buffer[nat(j)] := array[nat(mid +% j)];
+    while (j < highLen) {
+      buffer[nat(j)] := array[nat(high +% j)];
       j +%= 1
     };
-    var i = mid; // array[from, i) is not merged yet
+    var i = high; // array[lo, i) is not merged yet
     var pos : Nat32 = to;
     var iElem = array[nat(i -% 1)];
     var jElem = buffer[nat(j -% 1)];
@@ -551,11 +557,11 @@ module {
         case (#less) {
           array[nat(pos)] := iElem;
           i -%= 1;
-          if (i == from) {
+          if (i == lo) {
             // The rest of the buffer goes to the front.
             while (j > 0) {
               j -%= 1;
-              array[nat(from +% j)] := buffer[nat(j)]
+              array[nat(lo +% j)] := buffer[nat(j)]
             };
             break L
           };
@@ -635,6 +641,7 @@ module {
     debug assert from < mid;
     debug assert mid < to;
     let len : Nat32 = mid -% from;
+    let jEnd : Nat32 = to; // A local: a Nat32 parameter is masked at every use.
     var pos : Nat32 = from;
     var i : Nat32 = 0;
     var j : Nat32 = mid;
@@ -648,7 +655,7 @@ module {
           array[nat(pos)] := jElem;
           j +%= 1;
           pos +%= 1;
-          if (j == to) {
+          if (j == jEnd) {
             while (i < len) {
               array[nat(pos)] := buffer[nat(i)];
               i +%= 1;
@@ -684,6 +691,7 @@ module {
     debug assert from < mid;
     debug assert mid < from +% size;
     let len : Nat32 = mid -% from;
+    let iEnd : Nat32 = mid; // A local: a Nat32 parameter is masked at every use.
     var pos : Nat32 = offset;
     var i : Nat32 = from;
     var j : Nat32 = offset +% len;
@@ -699,7 +707,7 @@ module {
           j +%= 1;
           pos +%= 1;
           if (j == jEnd) {
-            while (i < mid) {
+            while (i < iEnd) {
               buffer[nat(pos)] := array[nat(i)];
               i +%= 1;
               pos +%= 1
@@ -712,7 +720,7 @@ module {
           buffer[nat(pos)] := iElem;
           i +%= 1;
           pos +%= 1;
-          if (i == mid) break L;
+          if (i == iEnd) break L;
           iElem := array[nat(i)]
         }
       }

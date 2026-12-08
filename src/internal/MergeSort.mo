@@ -72,40 +72,59 @@ module {
     naturalSort(array, size, compare, 0 : Nat32)
   };
 
-  // Sorts an immutable array into a new one. Up to noScanSize elements, it
-  // is copied into a mutable array and sorted as sortInPlace sorts it, with
-  // no look for runs. A larger array is first checked for a run at the
-  // start. If that run is the whole array, no mutable copy is needed: a
-  // sorted array is returned as it is, which is safe because it is
-  // immutable, and a strictly descending one is returned reversed. Any other
-  // array is copied, with a descending run at the start reversed on the
-  // way (and its equal elements put back in order, see restoreTies), and
-  // sorted by naturalSort, which is told the length of the run so that it
-  // does not look at it again. The sorted copy is turned into an
-  // immutable array at the end.
+  // Sorts an immutable array into a new one. A sorted array is returned as
+  // it is, which is safe because it is immutable, and a strictly descending
+  // one is returned reversed; neither needs a mutable copy. Any other array
+  // is copied and sorted in place.
   public func sortArray<T>(array : [T], compare : (T, T) -> Order.Order) : [T] {
     let size : Nat32 = Prim.natToNat32(array.size());
     if (size <= 1) return array;
-    if (size <= noScanSize) {
-      let dest = Prim.Array_init(nat(size), array[0]);
-      var i : Nat32 = 0;
-      while (i < size) {
-        dest[nat(i)] := array[nat(i)];
-        i +%= 1
-      };
-      if (size <= 8) {
-        InsertionSort.insertionSortSmall(dest, dest, compare, 0 : Nat32, size)
-      } else {
-        mergeSortWhole(dest, size, compare)
-      };
-      return Prim.Array_tabulate(nat(size), func i = dest[i])
+    if (size <= noScanSize) return sortSmallArray(array, size, compare);
+    let (len, direction) = startRun(array, compare, size);
+    if (len == size) {
+      switch direction {
+        case (#ascending) return array;
+        case (#descending) {
+          let last = nat(size -% 1);
+          return Prim.Array_tabulate(nat(size), func i = array[last - i])
+        };
+        case (#descendingWithTies) {}
+      }
     };
+    let dest = copyStartRun(array, compare, size, len, direction);
+    naturalSort(dest, size, compare, len);
+    Prim.Array_tabulate(nat(size), func i = dest[i])
+  };
+
+  // Sorts an immutable array of 2 to noScanSize elements into a new one, as
+  // sortInPlace sorts it, with no look for runs.
+  func sortSmallArray<T>(array : [T], size : Nat32, compare : (T, T) -> Order.Order) : [T] {
+    let dest = Prim.Array_init(nat(size), array[0]);
+    let n : Nat32 = size; // A local: a Nat32 parameter is masked at every use.
+    var i : Nat32 = 0;
+    while (i < n) {
+      dest[nat(i)] := array[nat(i)];
+      i +%= 1
+    };
+    if (size <= 8) {
+      InsertionSort.insertionSortSmall(dest, dest, compare, 0 : Nat32, size)
+    } else {
+      mergeSortWhole(dest, size, compare)
+    };
+    Prim.Array_tabulate(nat(size), func i = dest[i])
+  };
+
+  // The run at the start of an immutable array of more than noScanSize
+  // elements: its length and direction. It is runLength from 0, for `[T]`
+  // instead of `[var T]`; keep the two the same. They are not one function,
+  // because reading the elements through a function passed in would cost a
+  // call per element, the whole cost of sorting a sorted array.
+  func startRun<T>(array : [T], compare : (T, T) -> Order.Order, size : Nat32) : (Nat32, Direction) {
     let last : Nat32 = size -% 1;
-    // The run at the start, found as runLength finds it; array[k] is its
-    // last element so far, kept in `prev` (see runLength).
     var k : Nat32 = 1;
     var prev = array[1];
     var order = compare(prev, array[0]);
+    // Equal elements at the start, until the direction shows.
     label equal while (k < last) {
       switch order {
         case (#equal) {};
@@ -116,12 +135,9 @@ module {
       k +%= 1;
       prev := next
     };
-    var descending = false;
-    var ties = false;
     switch order {
       case (#less) {
-        descending := true;
-        ties := k > 1;
+        var ties = k > 1;
         label scan while (k < last) {
           let next = array[nat(k +% 1)];
           switch (compare(next, prev)) {
@@ -130,7 +146,7 @@ module {
             case (#greater) break scan
           }
         };
-        if (k == last and not ties) return Prim.Array_tabulate(nat(size), func i = array[nat(last) - i])
+        (k +% 1, if ties #descendingWithTies else #descending)
       };
       case _ {
         label scan while (k < last) {
@@ -140,26 +156,41 @@ module {
             case _ { k +%= 1; prev := next }
           }
         };
-        if (k == last) return array
+        (k +% 1, #ascending)
+      }
+    }
+  };
+
+  // Copies an immutable array of `size` elements into a new mutable one,
+  // putting the run array[0, len) found by startRun in non-decreasing order
+  // on the way: a descending run is copied reversed, and then its equal
+  // elements are put back in their order (restoreTies). That happens even if
+  // naturalSort does not keep the run, so that the sort stays stable.
+  func copyStartRun<T>(array : [T], compare : (T, T) -> Order.Order, size : Nat32, len : Nat32, direction : Direction) : [var T] {
+    let dest = Prim.Array_init(nat(size), array[0]);
+    // Locals: a Nat32 parameter is masked at every use.
+    let n : Nat32 = size;
+    let runEnd : Nat32 = len;
+    var i : Nat32 = 0;
+    switch direction {
+      case (#ascending) {};
+      case _ {
+        let lastOfRun : Nat32 = runEnd -% 1;
+        while (i < runEnd) {
+          dest[nat(i)] := array[nat(lastOfRun -% i)];
+          i +%= 1
+        }
       }
     };
-    let dest = Prim.Array_init(nat(size), array[0]);
-    var i : Nat32 = 0;
-    if (descending) {
-      while (i <= k) {
-        dest[nat(i)] := array[nat(k -% i)];
-        i +%= 1
-      };
-      // Equal elements are kept in their order even if naturalSort does not
-      // keep the run, so that the sort stays stable.
-      if (ties) restoreTies(dest, compare, 0 : Nat32, k +% 1)
+    switch direction {
+      case (#descendingWithTies) restoreTies(dest, compare, 0 : Nat32, runEnd);
+      case _ {}
     };
-    while (i < size) {
+    while (i < n) {
       dest[nat(i)] := array[nat(i)];
       i +%= 1
     };
-    naturalSort(dest, size, compare, k +% 1);
-    Prim.Array_tabulate(nat(size), func i = dest[i])
+    dest
   };
 
   // Sorts array[0, size), of more than noScanSize elements, in place, using
@@ -370,7 +401,8 @@ module {
   // The run is the longest stretch that is non-decreasing or non-increasing,
   // whichever the first two unequal elements begin; equal elements before
   // them belong to it either way. An array whose elements are all equal is
-  // one non-decreasing run.
+  // one non-decreasing run. startRun does the same for an immutable array;
+  // keep the two the same.
   //
   // The look for runs is the whole cost of a sorted array, so each step
   // reads only the next element: the one before it, array[k], is kept in

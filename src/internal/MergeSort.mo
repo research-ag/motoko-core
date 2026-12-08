@@ -54,15 +54,6 @@ module {
   // on a small array that is a large share of the cost.
   let noScanSize : Nat32 = 16;
 
-  // Whether `compare` returned #less. It is a switch rather than
-  // `order == #less`, because `==` on a variant calls the compiler's generic
-  // equality, which costs more than checking the tag. The compiler does not
-  // inline it, so the loops that compare once per element switch directly.
-  func isLess(order : Order.Order) : Bool = switch order {
-    case (#less) true;
-    case _ false
-  };
-
   // Sorts array[0, size) in place and leaves the rest of the array as it is:
   // insertion sort up to 8 elements, the merge sort alone up to noScanSize,
   // naturalSort above. Iter.sort passes the number of elements it collected
@@ -383,8 +374,12 @@ module {
   //
   // The look for runs is the whole cost of a sorted array, so each step
   // reads only the next element: the one before it, array[k], is kept in
-  // `prev`. The result of `compare` is switched on directly rather than
-  // passed to isLess, which the compiler does not inline.
+  // `prev`.
+  //
+  // Here and elsewhere the result of `compare` is switched on rather than
+  // compared with `==`: `==` on a variant calls the compiler's generic
+  // equality, which costs more than checking the tag, and the compiler does
+  // not inline a helper function that would hide the switch.
   func runLength<T>(array : [var T], compare : (T, T) -> Order.Order, start : Nat32, size : Nat32) : (Nat32, Direction) {
     let last : Nat32 = size -% 1;
     if (start == last) return (1, #ascending);
@@ -453,9 +448,12 @@ module {
     var prev = array[nat(from)];
     while (k <= last) {
       let next = array[nat(k)];
-      if (isLess(compare(prev, next))) {
-        if (k -% group > 1) reverse(array, group, k -% 1);
-        group := k
+      switch (compare(prev, next)) {
+        case (#less) {
+          if (k -% group > 1) reverse(array, group, k -% 1);
+          group := k
+        };
+        case _ {}
       };
       prev := next;
       k +%= 1
@@ -492,8 +490,10 @@ module {
   // the array that have not been read yet. On equal elements the one from
   // the first piece goes first, so the merge is stable.
   func mergeRuns<T>(array : [var T], buffer : [var T], compare : (T, T) -> Order.Order, from : Nat32, mid : Nat32, to : Nat32) {
-    // Already in order.
-    if (not isLess(compare(array[nat(mid)], array[nat(mid -% 1)]))) return;
+    switch (compare(array[nat(mid)], array[nat(mid -% 1)])) {
+      case (#less) {};
+      case _ return // Already in order.
+    };
     if (mid -% from <= to -% mid) {
       var i : Nat32 = 0;
       while (i < mid -% from) {

@@ -152,7 +152,7 @@ module {
       };
       // Equal elements are kept in their order even if naturalSort does not
       // keep the run, so that the sort stays stable.
-      if (ties) restoreTies(dest, compare, 0 : Nat32, k)
+      if (ties) restoreTies(dest, compare, 0 : Nat32, k +% 1)
     };
     while (i < size) {
       dest[nat(i)] := array[nat(i)];
@@ -192,7 +192,7 @@ module {
       }
     } else switch direction {
       case (#ascending) {};
-      case _ straighten(array, compare, 0 : Nat32, len -% 1, direction)
+      case _ straighten(array, compare, 0 : Nat32, len, direction)
     };
     if (len == size) return;
 
@@ -323,7 +323,7 @@ module {
     var direction : Direction = #ascending;
     loop {
       if (len >= longRun) {
-        straighten(array, compare, start, start +% len -% 1, direction);
+        straighten(array, compare, start, start +% len, direction);
         return (start, len)
       };
       if (len > 0) start +%= if (len > longRun / 2) len else longRun / 2;
@@ -423,34 +423,33 @@ module {
     }
   };
 
-  // Puts the run array[from, last] (`last` included), found by runLength
-  // with direction `direction`, in non-decreasing order, keeping equal
-  // elements in their order.
-  func straighten<T>(array : [var T], compare : (T, T) -> Order.Order, from : Nat32, last : Nat32, direction : Direction) {
+  // Puts the run array[from, to), found by runLength with direction
+  // `direction`, in non-decreasing order, keeping equal elements in their
+  // order.
+  func straighten<T>(array : [var T], compare : (T, T) -> Order.Order, from : Nat32, to : Nat32, direction : Direction) {
     switch direction {
       case (#ascending) {};
-      case (#descending) reverse(array, from, last);
+      case (#descending) reverse(array, from, to);
       case (#descendingWithTies) {
-        reverse(array, from, last);
-        restoreTies(array, compare, from, last)
+        reverse(array, from, to);
+        restoreTies(array, compare, from, to)
       }
     }
   };
 
-  // array[from, last] (`last` included) is non-decreasing, and each group
-  // of equal elements in it is in reverse order: a non-increasing run that
-  // was reversed. Reverses every group back, so that equal elements are in
+  // array[from, to) is non-decreasing, and each group of equal elements in
+  // it is in reverse order: a non-increasing run that was reversed. Reverses every group back, so that equal elements are in
   // their original order and the sort stays stable. It costs one more
   // comparison per element, paid only by runs with equal neighbours.
-  func restoreTies<T>(array : [var T], compare : (T, T) -> Order.Order, from : Nat32, last : Nat32) {
+  func restoreTies<T>(array : [var T], compare : (T, T) -> Order.Order, from : Nat32, to : Nat32) {
     var group : Nat32 = from; // the first element of the current group
     var k : Nat32 = from +% 1;
     var prev = array[nat(from)];
-    while (k <= last) {
+    while (k < to) {
       let next = array[nat(k)];
       switch (compare(prev, next)) {
         case (#less) {
-          if (k -% group > 1) reverse(array, group, k -% 1);
+          if (k -% group > 1) reverse(array, group, k);
           group := k
         };
         case _ {}
@@ -458,13 +457,15 @@ module {
       prev := next;
       k +%= 1
     };
-    if (last > group) reverse(array, group, last)
+    if (to -% group > 1) reverse(array, group, to)
   };
 
-  // Reverses array[from, last] in place; `last` is included.
-  func reverse<T>(array : [var T], from : Nat32, last : Nat32) {
+  // Reverses array[from, to) in place.
+  func reverse<T>(array : [var T], from : Nat32, to : Nat32) {
+    // Every caller reverses at least 2 elements, so `to - 1` cannot wrap.
+    debug assert to -% from >= 2;
     var i : Nat32 = from;
-    var j : Nat32 = last;
+    var j : Nat32 = to -% 1;
     while (i < j) {
       let t = array[nat(i)];
       array[nat(i)] := array[nat(j)];

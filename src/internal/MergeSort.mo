@@ -550,31 +550,33 @@ module {
       buffer[nat(j)] := array[nat(high +% j)];
       j +%= 1
     };
-    var i = high; // array[lo, i) is not merged yet
+    // array[lo, i] and buffer[0, j] are not merged yet.
+    var i : Nat32 = high -% 1;
+    j -%= 1;
     var pos : Nat32 = to;
-    var iElem = array[nat(i -% 1)];
-    var jElem = buffer[nat(j -% 1)];
+    var iElem = array[nat(i)];
+    var jElem = buffer[nat(j)];
     label L loop {
       pos -%= 1;
       switch (compare(jElem, iElem)) {
         case (#less) {
           array[nat(pos)] := iElem;
-          i -%= 1;
           if (i == lo) {
             // The rest of the buffer goes to the front.
-            while (j > 0) {
-              j -%= 1;
-              array[nat(lo +% j)] := buffer[nat(j)]
-            };
-            break L
+            loop {
+              array[nat(lo +% j)] := buffer[nat(j)];
+              if (j == 0) break L;
+              j -%= 1
+            }
           };
-          iElem := array[nat(i -% 1)]
+          i -%= 1;
+          iElem := array[nat(i)]
         };
         case (_) {
           array[nat(pos)] := jElem;
-          j -%= 1;
           if (j == 0) break L;
-          jElem := buffer[nat(j -% 1)]
+          j -%= 1;
+          jElem := buffer[nat(j)]
         }
       }
     }

@@ -823,41 +823,46 @@ module {
     // element and then copies twice. The array may be up to twice as large
     // as the number of elements; the iterator keeps it until the elements
     // are used up.
+    // The counts are Nat32: Nat arithmetic is a call per operation. The
+    // capacity doubles with a checked `*`, so it traps before a count could
+    // wrap, as MergeSort.sortInPlace, which takes a Nat32 size, would.
     let ?firstValue = self.next() else return empty();
     var buffer = Prim.Array_init(16, firstValue);
-    var count = 1;
+    var capacity : Nat32 = 16;
+    var count : Nat32 = 1;
     for (value in self) {
-      if (count == buffer.size()) {
+      if (count == capacity) {
         let old = buffer;
-        buffer := Prim.Array_init(2 * count, firstValue);
-        var i = 0;
+        capacity := capacity * 2;
+        buffer := Prim.Array_init(Prim.nat32ToNat(capacity), firstValue);
+        var i : Nat32 = 0;
         while (i < count) {
-          buffer[i] := old[i];
-          i += 1
+          buffer[Prim.nat32ToNat(i)] := old[Prim.nat32ToNat(i)];
+          i +%= 1
         }
       };
-      buffer[count] := value;
-      count += 1
+      buffer[Prim.nat32ToNat(count)] := value;
+      count +%= 1
     };
-    MergeSort.sortInPlace(buffer, Prim.natToNat32(count), compare);
-    if (count == buffer.size()) buffer.values() else prefixValues(buffer, count)
+    MergeSort.sortInPlace(buffer, count, compare);
+    if (count == capacity) buffer.values() else prefixValues(buffer, count)
   };
 
   // An iterator over the first `size` elements of `array`. It is a separate
   // function, so that Iter.sort pays nothing for it when the elements fill
   // the array. Once the elements are used up, it lets go of the array, which
   // can be up to twice as large as they are.
-  func prefixValues<T>(array : [var T], size : Nat) : Iter<T> {
+  func prefixValues<T>(array : [var T], size : Nat32) : Iter<T> {
     var rest = array;
-    var i = 0;
+    var i : Nat32 = 0;
     object {
       public func next() : ?T {
         if (i == size) {
           if (rest.size() > 0) rest := [var];
           return null
         };
-        let value = rest[i];
-        i += 1;
+        let value = rest[Prim.nat32ToNat(i)];
+        i +%= 1;
         ?value
       }
     }

@@ -13,8 +13,8 @@
 // and repeats. A merge needs room outside the array: the elements of one
 // half move to a buffer first. The buffer holds at most half the array, and
 // it is the only memory sortInPlace allocates that grows with the array;
-// from 64 elements on, when naturalSort keeps a run, it also allocates two
-// arrays of at most 17 slots that record the pieces. sortArray also
+// from 64 elements on, when naturalSort keeps a run, it also allocates an
+// array of at most 17 slots that records the pieces. sortArray also
 // allocates a mutable copy and the result.
 //
 // What runs depends on the size n of the array:
@@ -53,6 +53,10 @@ module {
   // look stops after 2 or 3 comparisons that the sort then makes again, and
   // on a small array that is a large share of the cost.
   let noScanSize : Nat32 = 16;
+
+  // sortPieces marks a stretch with the top bit of its length.
+  let stretchBit : Nat32 = 0x8000_0000;
+  let lengthMask : Nat32 = 0x7fff_ffff;
 
   // Sorts array[0, size) in place and leaves the rest of the array as it is:
   // insertion sort up to 8 elements, the merge sort alone up to noScanSize,
@@ -261,14 +265,16 @@ module {
       return
     };
 
-    // Piece i has lengths[i] elements and starts where piece i - 1 ends;
-    // stretch[i] tells a stretch from a kept run. Kept runs do not overlap
-    // and have at least longRun elements each, so there are at most
-    // size / longRun of them, with a stretch before each and one at the end.
+    // Piece i has lengths[i] & lengthMask elements and starts where piece
+    // i - 1 ends. A stretch has the top bit of its length set (stretchBit),
+    // until sortStretches sorts it; a piece is shorter than 2^31, so the
+    // bit is free, and one array serves where two would cost a second
+    // allocation. Kept runs do not overlap and have at least longRun
+    // elements each, so there are at most size / longRun of them, with a
+    // stretch before each and one at the end.
     let maxPieces = nat(2 *% (size / longRun) +% 1);
     let lengths = Prim.Array_init<Nat32>(maxPieces, 0);
-    let stretch = Prim.Array_init(maxPieces, false);
-    let count = findPieces(array, compare, size, longRun, firstStart, firstLen, lengths, stretch);
+    let count = findPieces(array, compare, size, longRun, firstStart, firstLen, lengths);
 
     // One buffer serves both steps. Sorting a stretch needs half of it. A
     // merge needs the shorter side, which never exceeds
@@ -277,30 +283,31 @@ module {
     var stretchNeed : Nat32 = 0;
     var i : Nat32 = 0;
     while (i < count) {
-      let n : Nat32 = lengths[nat(i)];
+      let l : Nat32 = lengths[nat(i)];
+      let n : Nat32 = l & lengthMask;
       if (n > longest) longest := n;
-      if (stretch[nat(i)] and n / 2 > stretchNeed) stretchNeed := n / 2;
+      if (l > lengthMask and n / 2 > stretchNeed) stretchNeed := n / 2;
       i +%= 1
     };
     let mergeNeed : Nat32 = if (size -% longest < size / 2) size -% longest else size / 2;
     let buffer = Prim.Array_init(nat(if (stretchNeed > mergeNeed) stretchNeed else mergeNeed), array[0]);
 
-    sortStretches(array, buffer, compare, lengths, stretch, count);
+    sortStretches(array, buffer, compare, lengths, count);
     mergePieces(array, buffer, compare, lengths, count)
   };
 
-  // Writes the pieces into `lengths` and `stretch`, in order, and returns
-  // how many there are: the kept runs, the first of which starts at
-  // `firstStart` and has `firstLen` elements, and the stretches between them.
-  func findPieces<T>(array : [var T], compare : (T, T) -> Order.Order, size : Nat32, longRun : Nat32, firstStart : Nat32, firstLen : Nat32, lengths : [var Nat32], stretch : [var Bool]) : Nat32 {
+  // Writes the lengths of the pieces into `lengths`, in order, stretches
+  // marked with stretchBit, and returns how many there are: the kept runs,
+  // the first of which starts at `firstStart` and has `firstLen` elements,
+  // and the stretches between them.
+  func findPieces<T>(array : [var T], compare : (T, T) -> Order.Order, size : Nat32, longRun : Nat32, firstStart : Nat32, firstLen : Nat32, lengths : [var Nat32]) : Nat32 {
     var start : Nat32 = firstStart;
     var len : Nat32 = firstLen;
     var count : Nat32 = 0;
     var end : Nat32 = 0; // the pieces so far cover array[0, end)
     while (len > 0) {
       if (start > end) {
-        lengths[nat(count)] := start -% end;
-        stretch[nat(count)] := true;
+        lengths[nat(count)] := (start -% end) | stretchBit;
         count +%= 1
       };
       lengths[nat(count)] := len;
@@ -311,27 +318,29 @@ module {
       len := l
     };
     if (size > end) {
-      lengths[nat(count)] := size -% end;
-      stretch[nat(count)] := true;
+      lengths[nat(count)] := (size -% end) | stretchBit;
       count +%= 1
     };
     count
   };
 
   // Sorts each stretch whole by the top-down merge sort, insertion sort up
-  // to 8 elements. `buffer` must hold half of the longest stretch.
-  func sortStretches<T>(array : [var T], buffer : [var T], compare : (T, T) -> Order.Order, lengths : [var Nat32], stretch : [var Bool], count : Nat32) {
+  // to 8 elements, and clears its stretchBit, so that `lengths` holds plain
+  // lengths for mergePieces. `buffer` must hold half of the longest stretch.
+  func sortStretches<T>(array : [var T], buffer : [var T], compare : (T, T) -> Order.Order, lengths : [var Nat32], count : Nat32) {
     let pieces : Nat32 = count; // A local: a Nat32 parameter is masked at every use.
     var from : Nat32 = 0;
     var i : Nat32 = 0;
     while (i < pieces) {
-      let n : Nat32 = lengths[nat(i)];
-      if (stretch[nat(i)]) {
+      let l : Nat32 = lengths[nat(i)];
+      let n : Nat32 = l & lengthMask;
+      if (l > lengthMask) {
         if (n > 8) {
           mergeSortInPlace(array, buffer, compare, from, from +% n)
         } else if (n > 1) {
           InsertionSort.insertionSortSmall(array, array, compare, from, n)
-        }
+        };
+        lengths[nat(i)] := n
       };
       from +%= n;
       i +%= 1

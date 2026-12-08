@@ -31,7 +31,7 @@ module {
     let calls = 1_000;
     let rng = PRNG.sfc64a();
     rng.init(12_345);
-    func next() : Nat32 = Nat64.toNat32(rng.next() >> 32);
+    func next() : Nat32 = (rng.next() >> 32).toNat32();
     let random = sizes.map(func n = Array.tabulate(calls, func _ = Array.tabulate(n, func i = record(next(), i))));
     let sorted = sizes.map(func n = Array.tabulate(calls, func k = Array.tabulate(n, func i = record(Nat32.fromIntWrap(k + i), i))));
     let work = sizes.map(func n = VarArray.repeat<Record>({ key = 0; id = 0 }, n));

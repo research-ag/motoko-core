@@ -13,7 +13,7 @@ module {
 
     let rng = PRNG.sfc64a();
     rng.init(0x5f5f_5f5f_5f5f_5f5f);
-    func next() : Nat = Nat64.toNat(rng.next() >> 33);
+    func next() : Nat = (rng.next() >> 33).toNat();
 
     // random keys with one run that the sort keeps
     func withRun(n : Nat) : [Nat] {

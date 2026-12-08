@@ -12,7 +12,7 @@ module {
 
     let rng = PRNG.sfc64a();
     rng.init(0x5f5f_5f5f_5f5f_5f5f);
-    func next() : Nat = Nat64.toNat(rng.next() >> 33);
+    func next() : Nat = (rng.next() >> 33).toNat();
 
     // the length of the shortest run the sort keeps anywhere, as in MergeSort.naturalSort
     func longRun(n : Nat) : Nat = if (n < 64) Nat.max(9, n / 4) else Nat.max(32, n / 8);

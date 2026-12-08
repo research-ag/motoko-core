@@ -33,7 +33,7 @@ module {
 
     let rng = PRNG.sfc64a();
     rng.init(0x5f5f_5f5f_5f5f_5f5f);
-    let random = [1_000, 100_000].map(func n = Array.tabulate(n, func _ = Nat64.toNat32(rng.next() % (2 ** 32))));
+    let random = [1_000, 100_000].map(func n = Array.tabulate(n, func _ = (rng.next() % (2 ** 32)).toNat32()));
     let keys = random.concat([Array.tabulate(100_000, func i = Nat32.fromIntWrap(i))]).map(func ks = ks.mapEntries(func(k, i) = { key = k.toNat(); id = i }));
 
     // inputs that a cell changes are built per cell

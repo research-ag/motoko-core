@@ -40,7 +40,7 @@ module {
 
     let rng = PRNG.sfc64a();
     rng.init(0x5f5f_5f5f_5f5f_5f5f);
-    func random(bound : Nat64) : Nat32 = Nat64.toNat32(rng.next() % bound);
+    func random(bound : Nat64) : Nat32 = (rng.next() % bound).toNat32();
 
     // the first `percent`% of n ascending, the rest random keys
     func sortedPrefix(n : Nat, percent : Nat) : [var Nat32] {

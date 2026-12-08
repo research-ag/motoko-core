@@ -31,7 +31,7 @@ module {
 
     let rng = PRNG.sfc64a();
     rng.init(0x5f5f_5f5f_5f5f_5f5f);
-    func random(bound : Nat64) : Nat32 = Nat64.toNat32(rng.next() % bound);
+    func random(bound : Nat64) : Nat32 = (rng.next() % bound).toNat32();
 
     func input(row : Nat, n : Nat) : [Nat32] {
       let size32 = Nat32.fromIntWrap(n);

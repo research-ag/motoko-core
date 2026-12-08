@@ -21,7 +21,7 @@ module {
 
     let rng = PRNG.sfc64a();
     rng.init(0x5f5f_5f5f_5f5f_5f5f);
-    func next() : Nat32 = Nat64.toNat32(rng.next() >> 32);
+    func next() : Nat32 = (rng.next() >> 32).toNat32();
 
     // the keys of one input of `shape`, as Nat32
     func keys(shape : Nat, n : Nat) : [Nat32] {

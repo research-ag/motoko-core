@@ -6,9 +6,9 @@ import List "../src/List";
 import Nat "../src/Nat";
 import Nat32 "../src/Nat32";
 import Nat64 "../src/Nat64";
-import Random "../src/Random";
 import Runtime "../src/Runtime";
 import VarArray "../src/VarArray";
+import PRNG "../src/internal/PRNG";
 
 module {
   public func init() : Bench.V1 {
@@ -31,8 +31,9 @@ module {
     type Record = { key : Nat; id : Nat };
     func byKey(a : Record, b : Record) : { #less; #equal; #greater } = Nat.compare(a.key, b.key);
 
-    let rng = Random.seed(0x5f5f_5f5f_5f5f_5f5f);
-    let random = [1_000, 100_000].map(func n = Array.tabulate(n, func _ = Nat64.toNat32(rng.nat64() % (2 ** 32))));
+    let rng = PRNG.sfc64a();
+    rng.init(0x5f5f_5f5f_5f5f_5f5f);
+    let random = [1_000, 100_000].map(func n = Array.tabulate(n, func _ = Nat64.toNat32(rng.next() % (2 ** 32))));
     let keys = random.concat([Array.tabulate(100_000, func i = Nat32.fromIntWrap(i))]).map(func ks = ks.mapEntries(func(k, i) = { key = k.toNat(); id = i }));
 
     // inputs that a cell changes are built per cell

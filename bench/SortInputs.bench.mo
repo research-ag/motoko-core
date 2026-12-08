@@ -4,8 +4,8 @@ import Array "../src/Array";
 import Nat "../src/Nat";
 import Nat32 "../src/Nat32";
 import Nat64 "../src/Nat64";
-import Random "../src/Random";
 import VarArray "../src/VarArray";
+import PRNG "../src/internal/PRNG";
 
 module {
   public func init() : Bench.V1 {
@@ -38,8 +38,9 @@ module {
     type Record = { key : Nat; id : Nat };
     func byKey(a : Record, b : Record) : { #less; #equal; #greater } = Nat.compare(a.key, b.key);
 
-    let rng = Random.seed(0x5f5f_5f5f_5f5f_5f5f);
-    func random(bound : Nat64) : Nat32 = Nat64.toNat32(rng.nat64() % bound);
+    let rng = PRNG.sfc64a();
+    rng.init(0x5f5f_5f5f_5f5f_5f5f);
+    func random(bound : Nat64) : Nat32 = Nat64.toNat32(rng.next() % bound);
 
     // the first `percent`% of n ascending, the rest random keys
     func sortedPrefix(n : Nat, percent : Nat) : [var Nat32] {

@@ -23,17 +23,18 @@ import Runtime "../src/Runtime";
 import VarArray "../src/VarArray";
 import InsertionSort "../src/internal/InsertionSort";
 import MergeSort "../src/internal/MergeSort";
+import PRNG "../src/internal/PRNG";
 import { test; suite } "mo:test";
 
 type E = (Nat, Nat);
 
-/// A deterministic linear congruential generator, so failures reproduce.
+/// Random numbers from the library's SFC64 generator, seeded, so that
+/// failures reproduce. src/Random.mo cannot be used here: it has async
+/// functions, which a wasi test cannot compile.
 class Random(seed : Nat64) {
-  var state = seed;
-  public func below(bound : Nat) : Nat {
-    state := state *% 6_364_136_223_846_793_005 +% 1_442_695_040_888_963_407;
-    (state >> 33).toNat() % bound
-  }
+  let generator = PRNG.sfc64a();
+  generator.init(seed);
+  public func below(bound : Nat) : Nat = (generator.next() % bound.toNat64()).toNat()
 };
 
 func byKey(a : E, b : E) : Order.Order = Nat.compare(a.0, b.0);

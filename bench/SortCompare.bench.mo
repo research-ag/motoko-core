@@ -6,6 +6,7 @@ import Nat32 "../src/Nat32";
 import Nat64 "../src/Nat64";
 import Text "../src/Text";
 import VarArray "../src/VarArray";
+import PRNG "../src/internal/PRNG";
 
 module {
   public func init() : Bench.V1 {
@@ -18,11 +19,9 @@ module {
     let sizes = [12, 24, 1_000, 100_000];
     let calls = [1_000, 1_000, 1, 1];
 
-    var state : Nat64 = 0x5f5f_5f5f_5f5f_5f5f;
-    func next() : Nat32 {
-      state := state *% 6_364_136_223_846_793_005 +% 1_442_695_040_888_963_407;
-      Nat64.toNat32(state >> 32)
-    };
+    let rng = PRNG.sfc64a();
+    rng.init(0x5f5f_5f5f_5f5f_5f5f);
+    func next() : Nat32 = Nat64.toNat32(rng.next() >> 32);
 
     // the keys of one input of `shape`, as Nat32
     func keys(shape : Nat, n : Nat) : [Nat32] {

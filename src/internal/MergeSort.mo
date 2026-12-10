@@ -30,9 +30,9 @@
 //   after the other, an array sorted the other way round. naturalSort first
 //   looks for runs, stretches of the array that are already in order or in
 //   reverse order; it reverses the long reverse ones in place, keeping equal
-//   elements in their order. It
-//   keeps the long runs as they are, sorts the stretches between them with
-//   mergeSortInPlace, and then merges the sorted pieces with mergeRuns. A
+//   elements in their order. It keeps the long runs as they are, sorts the
+//   stretches between them with mergeSortInPlace, and then merges the sorted
+//   pieces with mergeRuns. A
 //   sorted array costs n - 1 comparisons and no writes, and a random one
 //   costs what mergeSortInPlace alone costs, plus the few comparisons spent
 //   looking for runs. Timsort, the sort of Python and Java, uses the order
@@ -58,22 +58,35 @@ module {
   let stretchBit : Nat32 = 0x8000_0000;
   let lengthMask : Nat32 = 0x7fff_ffff;
 
+  // The direction of a run: non-decreasing, strictly decreasing, or
+  // non-increasing with equal neighbours somewhere.
+  type Direction = { #nonDecreasing; #decreasing; #nonIncreasingTies };
+
+  // moc does not inline functions, so each use of max or min costs a call:
+  // they are used only where a sort pays for it once and not on every sort
+  // of a small array.
+  func max(a : Nat32, b : Nat32) : Nat32 = if (a > b) a else b;
+
+  func min(a : Nat32, b : Nat32) : Nat32 = if (a < b) a else b;
+
   // Sorts array[0, size) in place and leaves the rest of the array as it is:
   // insertion sort up to 8 elements, the merge sort alone up to noScanSize,
   // naturalSort above. Iter.sort passes the number of elements it collected
   // into an array that can be larger.
   public func sortInPlace<T>(array : [var T], size : Nat32, compare : (T, T) -> Order.Order) {
     if (size <= 1) return;
+
     if (size <= 8) {
       InsertionSort.insertionSortSmall(array, array, compare, 0 : Nat32, size);
-      return
-    };
-    if (size <= noScanSize) {
-      mergeSortWhole(array, size, compare);
-      return
+      return;
     };
 
-    naturalSort(array, size, compare, 0 : Nat32)
+    if (size <= noScanSize) {
+      mergeSortWhole(array, size, compare);
+      return;
+    };
+
+    naturalSort(array, size, compare, 0 : Nat32);
   };
 
   // Sorts an immutable array into a new one. A sorted array is returned as
@@ -82,40 +95,68 @@ module {
   // is copied and sorted in place.
   public func sortArray<T>(array : [T], compare : (T, T) -> Order.Order) : [T] {
     let size : Nat32 = Prim.natToNat32(array.size());
+
     if (size <= 1) return array;
+
     if (size <= noScanSize) return sortSmallArray(array, size, compare);
+
     let (len, direction) = startRun(array, compare, size);
+
     if (len == size) {
       switch direction {
-        case (#ascending) return array;
-        case (#descending) {
+        case (#nonDecreasing) return array;
+        case (#decreasing) {
           let last = nat(size -% 1);
-          return Prim.Array_tabulate(nat(size), func i = array[last - i])
+          return Prim.Array_tabulate(nat(size), func i = array[last - i]);
         };
-        case (#descendingWithTies) {}
-      }
+        case (#nonIncreasingTies) {};
+      };
     };
+
+    // A descending run with ties that is too short to keep (longRun in
+    // naturalSort, from 64 elements on) is copied as it is: reversing it
+    // would move its last group of equal elements away from the run that
+    // follows, which the group can start. naturalSort would pass such a run
+    // on to sortPieces.
+    if (size >= 64) switch direction {
+      case (#nonIncreasingTies) {
+        let longRun : Nat32 = if (size < 256) 32 else size / 8;
+
+        if (len < longRun) {
+          let dest = copyStartRun(array, compare, size, 1 : Nat32, #nonDecreasing);
+          sortPieces(dest, size, compare, len, direction, longRun);
+          return Prim.Array_tabulate(nat(size), func i = dest[i]);
+        };
+      };
+      case _ {};
+    };
+
     let dest = copyStartRun(array, compare, size, len, direction);
     naturalSort(dest, size, compare, len);
-    Prim.Array_tabulate(nat(size), func i = dest[i])
+    Prim.Array_tabulate(nat(size), func i = dest[i]);
   };
 
   // Sorts an immutable array of 2 to noScanSize elements into a new one, as
   // sortInPlace sorts it, with no look for runs.
   func sortSmallArray<T>(array : [T], size : Nat32, compare : (T, T) -> Order.Order) : [T] {
+    debug assert size >= 2 and size <= noScanSize;
+
     let dest = Prim.Array_init(nat(size), array[0]);
     let n : Nat32 = size; // A local: a Nat32 parameter is masked at every use.
     var i : Nat32 = 0;
+
     while (i < n) {
       dest[nat(i)] := array[nat(i)];
-      i +%= 1
+      i +%= 1;
     };
+
     if (size <= 8) {
-      InsertionSort.insertionSortSmall(dest, dest, compare, 0 : Nat32, size)
+      InsertionSort.insertionSortSmall(dest, dest, compare, 0 : Nat32, size);
     } else {
-      mergeSortWhole(dest, size, compare)
+      mergeSortWhole(dest, size, compare);
     };
-    Prim.Array_tabulate(nat(size), func i = dest[i])
+
+    Prim.Array_tabulate(nat(size), func i = dest[i]);
   };
 
   // The run at the start of an immutable array of more than noScanSize
@@ -124,46 +165,133 @@ module {
   // because reading the elements through a function passed in would cost a
   // call per element, the whole cost of sorting a sorted array.
   func startRun<T>(array : [T], compare : (T, T) -> Order.Order, size : Nat32) : (Nat32, Direction) {
+    debug assert size > noScanSize;
+
     let n : Nat32 = size; // A local: a Nat32 parameter is masked at every use.
     // k is the next element to read; the run so far is array[0, k).
     var k : Nat32 = 2;
     var prev = array[1];
     var order = compare(prev, array[0]);
+
     // Equal elements at the start, until the direction shows.
     label equal while (k < n) {
       switch order {
         case (#equal) {};
-        case _ break equal
+        case _ break equal;
       };
+
       let next = array[nat(k)];
       order := compare(next, prev);
       k +%= 1;
-      prev := next
+      prev := next;
     };
+
     switch order {
       case (#less) {
         var ties = k > 2;
+
         label scan while (k < n) {
           let next = array[nat(k)];
+
           switch (compare(next, prev)) {
             case (#less) { k +%= 1; prev := next };
             case (#equal) { k +%= 1; prev := next; ties := true };
-            case (#greater) break scan
-          }
+            case (#greater) break scan;
+          };
         };
-        (k, if ties #descendingWithTies else #descending)
+
+        (k, if ties #nonIncreasingTies else #decreasing);
       };
       case _ {
         label scan while (k < n) {
           let next = array[nat(k)];
+
           switch (compare(next, prev)) {
             case (#less) break scan;
-            case _ { k +%= 1; prev := next }
-          }
+            case _ { k +%= 1; prev := next };
+          };
         };
-        (k, #ascending)
-      }
-    }
+
+        (k, #nonDecreasing);
+      };
+    };
+  };
+
+  // Returns the length of the run that starts at `start` and its direction.
+  // The run is the longest stretch that is non-decreasing or non-increasing,
+  // whichever the first two unequal elements begin; equal elements before
+  // them belong to it either way. An array whose elements are all equal is
+  // one non-decreasing run. startRun does the same for an immutable array;
+  // keep the two the same.
+  //
+  // The look for runs is the whole cost of a sorted array, so each step
+  // reads only the next element: the one before it, array[k], is kept in
+  // `prev`.
+  //
+  // Here and elsewhere the result of `compare` is switched on rather than
+  // compared with `==`: `==` on a variant calls the compiler's generic
+  // equality, which costs more than checking the tag, and the compiler does
+  // not inline a helper function that would hide the switch.
+  func runLength<T>(
+    array : [var T],
+    compare : (T, T) -> Order.Order,
+    start : Nat32,
+    size : Nat32,
+  ) : (Nat32, Direction) {
+    debug assert start < size;
+
+    let n : Nat32 = size; // A local: a Nat32 parameter is masked at every use.
+    // k is the next element to read; the run so far is array[start, k).
+    var k : Nat32 = start +% 1;
+
+    if (k == n) return (1, #nonDecreasing);
+
+    var prev = array[nat(k)];
+    var order = compare(prev, array[nat(start)]);
+    k +%= 1;
+
+    // Equal elements at the start, until the direction shows.
+    label equal while (k < n) {
+      switch order {
+        case (#equal) {};
+        case _ break equal;
+      };
+
+      let next = array[nat(k)];
+      order := compare(next, prev);
+      k +%= 1;
+      prev := next;
+    };
+
+    switch order {
+      case (#less) {
+        var ties = k -% start > 2;
+
+        label scan while (k < n) {
+          let next = array[nat(k)];
+
+          switch (compare(next, prev)) {
+            case (#less) { k +%= 1; prev := next };
+            case (#equal) { k +%= 1; prev := next; ties := true };
+            case (#greater) break scan;
+          };
+        };
+
+        (k -% start, if ties #nonIncreasingTies else #decreasing);
+      };
+      case _ {
+        label scan while (k < n) {
+          let next = array[nat(k)];
+
+          switch (compare(next, prev)) {
+            case (#less) break scan;
+            case _ { k +%= 1; prev := next };
+          };
+        };
+
+        (k -% start, #nonDecreasing);
+      };
+    };
   };
 
   // Copies an immutable array of `size` elements into a new mutable one,
@@ -171,31 +299,44 @@ module {
   // on the way: a descending run is copied reversed, and then its equal
   // elements are put back in their order (restoreTies). That happens even if
   // naturalSort does not keep the run, so that the sort stays stable.
-  func copyStartRun<T>(array : [T], compare : (T, T) -> Order.Order, size : Nat32, len : Nat32, direction : Direction) : [var T] {
+  func copyStartRun<T>(
+    array : [T],
+    compare : (T, T) -> Order.Order,
+    size : Nat32,
+    len : Nat32,
+    direction : Direction,
+  ) : [var T] {
+    debug assert len > 0 and len <= size;
+
     let dest = Prim.Array_init(nat(size), array[0]);
     // Locals: a Nat32 parameter is masked at every use.
     let n : Nat32 = size;
     let runEnd : Nat32 = len;
     var i : Nat32 = 0;
+
     switch direction {
-      case (#ascending) {};
+      case (#nonDecreasing) {};
       case _ {
         let lastOfRun : Nat32 = runEnd -% 1;
+
         while (i < runEnd) {
           dest[nat(i)] := array[nat(lastOfRun -% i)];
-          i +%= 1
-        }
-      }
+          i +%= 1;
+        };
+      };
     };
+
     switch direction {
-      case (#descendingWithTies) restoreTies(dest, compare, 0 : Nat32, runEnd);
-      case _ {}
+      case (#nonIncreasingTies) restoreTies(dest, compare, 0 : Nat32, runEnd);
+      case _ {};
     };
+
     while (i < n) {
       dest[nat(i)] := array[nat(i)];
-      i +%= 1
+      i +%= 1;
     };
-    dest
+
+    dest;
   };
 
   // Sorts array[0, size), of more than noScanSize elements, in place, using
@@ -216,37 +357,59 @@ module {
   //
   // From 64 elements on, sortPieces splits the array into kept runs and the
   // stretches between them, sorts the stretches and merges the pieces.
-  func naturalSort<T>(array : [var T], size : Nat32, compare : (T, T) -> Order.Order, firstRun : Nat32) {
-    let longRun : Nat32 = if (size < 64) (if (size / 4 > 9) size / 4 else 9) else if (size / 8 > 32) size / 8 else 32;
+  func naturalSort<T>(
+    array : [var T],
+    size : Nat32,
+    compare : (T, T) -> Order.Order,
+    firstRun : Nat32,
+  ) {
+    debug assert size > noScanSize;
+    debug assert firstRun <= size;
+
+    // max(size / 4, 9) below 64 elements and max(size / 8, 32) from 64 on,
+    // written out to save the calls on every sort.
+    let longRun : Nat32 = if (size < 36) 9
+    else if (size < 64) size / 4
+    else if (size < 256) 32
+    else size / 8;
 
     // The run at the start, checked before anything is allocated.
-    let (len, direction) = if (firstRun > 0) (firstRun, #ascending : Direction) else runLength(array, compare, 0 : Nat32, size);
+    let (len, direction) = if (firstRun > 0) {
+      (firstRun, #nonDecreasing);
+    } else runLength(array, compare, 0 : Nat32, size);
+
     if (len < longRun) {
       if (size < 64) {
         mergeSortWhole(array, size, compare);
-        return
-      }
+        return;
+      };
     } else switch direction {
-      case (#ascending) {};
-      case _ straighten(array, compare, 0 : Nat32, len, direction)
+      case (#nonDecreasing) {};
+      case _ straighten(array, compare, 0 : Nat32, len, direction);
     };
+
     if (len == size) return;
 
     if (size >= 64) {
-      sortPieces(array, size, compare, len, longRun);
-      return
+      // A kept run is in order now; a short one keeps its direction.
+      sortPieces(array, size, compare, len, if (len < longRun) direction else #nonDecreasing, longRun);
+      return;
     };
 
     // Below 64 elements only the run at the start is kept: sort the rest and
     // merge the two.
     let rest : Nat32 = size -% len;
-    let buffer = Prim.Array_init(nat(if (len >= rest) rest else if (len > rest / 2) len else rest / 2), array[0]);
+    // min(rest, max(len, rest / 2)), written out to save the calls.
+    let bufferSize : Nat32 = if (len >= rest) rest else if (len > rest / 2) len else rest / 2;
+    let buffer = Prim.Array_init(nat(bufferSize), array[0]);
+
     if (rest > 8) {
-      mergeSortInPlace(array, buffer, compare, len, size)
+      mergeSortInPlace(array, buffer, compare, len, size);
     } else if (rest > 1) {
-      InsertionSort.insertionSortSmall(array, array, compare, len, rest)
+      InsertionSort.insertionSortSmall(array, array, compare, len, rest);
     };
-    mergeRuns(array, buffer, compare, 0 : Nat32, len, size)
+
+    mergeRuns(array, buffer, compare, 0 : Nat32, len, size);
   };
 
   // naturalSort from 64 elements on, in three steps:
@@ -257,12 +420,24 @@ module {
   //    until one sorted piece is left.
   // A random array has no long run; it is then sorted whole, and nothing is
   // allocated for the pieces. `firstRun` is the length of the run at the
-  // start, already measured, and already reversed if it is kept.
-  func sortPieces<T>(array : [var T], size : Nat32, compare : (T, T) -> Order.Order, firstRun : Nat32, longRun : Nat32) {
-    let (firstStart, firstLen) = nextRun(array, compare, size, longRun, 0 : Nat32, firstRun);
+  // start, already measured, and already reversed if it is kept;
+  // `firstDirection` is its direction as it is now.
+  func sortPieces<T>(
+    array : [var T],
+    size : Nat32,
+    compare : (T, T) -> Order.Order,
+    firstRun : Nat32,
+    firstDirection : Direction,
+    longRun : Nat32,
+  ) {
+    debug assert size >= 64;
+    debug assert firstRun < size;
+
+    let (firstStart, firstLen) = nextRun(array, compare, size, longRun, 0 : Nat32, firstRun, firstDirection);
+
     if (firstLen == 0) {
       mergeSortWhole(array, size, compare);
-      return
+      return;
     };
 
     // Piece i has lengths[i] & lengthMask elements and starts where piece
@@ -282,98 +457,168 @@ module {
     var longest : Nat32 = 0;
     var stretchNeed : Nat32 = 0;
     var i : Nat32 = 0;
+
     while (i < count) {
       let l : Nat32 = lengths[nat(i)];
       let n : Nat32 = l & lengthMask;
+
       if (n > longest) longest := n;
+
       if (l > lengthMask and n / 2 > stretchNeed) stretchNeed := n / 2;
-      i +%= 1
+
+      i +%= 1;
     };
-    let mergeNeed : Nat32 = if (size -% longest < size / 2) size -% longest else size / 2;
-    let buffer = Prim.Array_init(nat(if (stretchNeed > mergeNeed) stretchNeed else mergeNeed), array[0]);
+
+    let mergeNeed : Nat32 = min(size -% longest, size / 2);
+    let buffer = Prim.Array_init(nat(max(stretchNeed, mergeNeed)), array[0]);
 
     sortStretches(array, buffer, compare, lengths, count);
-    mergePieces(array, buffer, compare, lengths, count)
+    mergePieces(array, buffer, compare, lengths, count);
   };
 
   // Writes the lengths of the pieces into `lengths`, in order, stretches
   // marked with stretchBit, and returns how many there are: the kept runs,
   // the first of which starts at `firstStart` and has `firstLen` elements,
   // and the stretches between them.
-  func findPieces<T>(array : [var T], compare : (T, T) -> Order.Order, size : Nat32, longRun : Nat32, firstStart : Nat32, firstLen : Nat32, lengths : [var Nat32]) : Nat32 {
+  func findPieces<T>(
+    array : [var T],
+    compare : (T, T) -> Order.Order,
+    size : Nat32,
+    longRun : Nat32,
+    firstStart : Nat32,
+    firstLen : Nat32,
+    lengths : [var Nat32],
+  ) : Nat32 {
+    debug assert firstLen >= longRun;
+
     var start : Nat32 = firstStart;
     var len : Nat32 = firstLen;
     var count : Nat32 = 0;
     var end : Nat32 = 0; // the pieces so far cover array[0, end)
+
     while (len > 0) {
       if (start > end) {
         lengths[nat(count)] := (start -% end) | stretchBit;
-        count +%= 1
+        count +%= 1;
       };
+
       lengths[nat(count)] := len;
       count +%= 1;
       end := start +% len;
-      let (s, l) = nextRun(array, compare, size, longRun, end, 0 : Nat32);
+      let (s, l) = nextRun(array, compare, size, longRun, end, 0 : Nat32, #nonDecreasing);
       start := s;
-      len := l
+      len := l;
     };
+
     if (size > end) {
       lengths[nat(count)] := (size -% end) | stretchBit;
-      count +%= 1
+      count +%= 1;
     };
-    count
+
+    count;
   };
 
   // Sorts each stretch whole by the top-down merge sort, insertion sort up
   // to 8 elements, and clears its stretchBit, so that `lengths` holds plain
   // lengths for mergePieces. `buffer` must hold half of the longest stretch.
-  func sortStretches<T>(array : [var T], buffer : [var T], compare : (T, T) -> Order.Order, lengths : [var Nat32], count : Nat32) {
+  func sortStretches<T>(
+    array : [var T],
+    buffer : [var T],
+    compare : (T, T) -> Order.Order,
+    lengths : [var Nat32],
+    count : Nat32,
+  ) {
     let pieces : Nat32 = count; // A local: a Nat32 parameter is masked at every use.
     var from : Nat32 = 0;
     var i : Nat32 = 0;
+
     while (i < pieces) {
       let l : Nat32 = lengths[nat(i)];
       let n : Nat32 = l & lengthMask;
+
       if (l > lengthMask) {
         if (n > 8) {
-          mergeSortInPlace(array, buffer, compare, from, from +% n)
+          mergeSortInPlace(array, buffer, compare, from, from +% n);
         } else if (n > 1) {
-          InsertionSort.insertionSortSmall(array, array, compare, from, n)
+          InsertionSort.insertionSortSmall(array, array, compare, from, n);
         };
-        lengths[nat(i)] := n
+
+        lengths[nat(i)] := n;
       };
+
       from +%= n;
-      i +%= 1
-    }
+      i +%= 1;
+    };
   };
 
   // Returns the start and the length of the first run of at least longRun
   // elements from `from` on, put in non-decreasing order, or length 0 if
   // there is none. `firstLen`, if not 0, is the length of the run at `from`,
-  // already measured.
+  // already measured, and `firstDirection` its direction.
   //
   // After a run that is too short, the next one is looked for where it ends,
   // or longRun / 2 elements after it began if that is further. A run is kept
   // from that point on, so a run the look jumps into loses its first elements
-  // to the stretch before it: fewer than longRun / 2, which still keeps every
-  // run of at least 1.5 * longRun. The look stops when fewer than longRun
-  // elements are left, since no run there can be kept. longRun <= size, so
-  // size - longRun does not wrap.
-  func nextRun<T>(array : [var T], compare : (T, T) -> Order.Order, size : Nat32, longRun : Nat32, from : Nat32, firstLen : Nat32) : (Nat32, Nat32) {
+  // to the stretch before it: fewer than longRun / 2, which keeps every run
+  // of at least 1.5 * longRun. A descending run with ties ends with a group
+  // of equal elements that can also begin the next run; after a short one,
+  // the look starts at that group, so the next run keeps it. A kept
+  // descending run keeps its group, and the run after it starts after it.
+  //
+  // The look stops when fewer than longRun elements are left, since no run
+  // there can be kept. longRun <= size, so size - longRun does not wrap.
+  func nextRun<T>(
+    array : [var T],
+    compare : (T, T) -> Order.Order,
+    size : Nat32,
+    longRun : Nat32,
+    from : Nat32,
+    firstLen : Nat32,
+    firstDirection : Direction,
+  ) : (Nat32, Nat32) {
+    debug assert longRun <= size;
+
     var start : Nat32 = from;
     var len : Nat32 = firstLen;
-    var direction : Direction = #ascending;
+    var direction : Direction = firstDirection;
+
     loop {
       if (len >= longRun) {
         straighten(array, compare, start, start +% len, direction);
-        return (start, len)
+        return (start, len);
       };
-      if (len > 0) start +%= if (len > longRun / 2) len else longRun / 2;
+
+      if (len > longRun / 2) {
+        let runStart : Nat32 = start;
+        start +%= len;
+
+        switch direction {
+          case (#nonIncreasingTies) {
+            // The group of equal elements that ends the run can also start
+            // the next one, which would otherwise lose it all: look from
+            // where the group starts. A descending run with ties has a
+            // larger element before its last group, so the group starts
+            // after runStart.
+            let last = array[nat(start -% 1)];
+            start -%= 1;
+
+            label group while (start > runStart +% 1) {
+              switch (compare(array[nat(start -% 1)], last)) {
+                case (#equal) start -%= 1;
+                case _ break group;
+              };
+            };
+          };
+          case _ {};
+        };
+      } else if (len > 0) start +%= longRun / 2;
+
       if (start > size -% longRun) return (size, 0);
+
       let (l, d) = runLength(array, compare, start, size);
       len := l;
-      direction := d
-    }
+      direction := d;
+    };
   };
 
   // Merges neighbouring sorted pieces in pairs, round by round, until one
@@ -381,144 +626,118 @@ module {
   // merge order. Piece i has lengths[i] elements and starts where piece
   // i - 1 ends; `lengths` is overwritten. `buffer` must hold the shorter
   // side of every merge.
-  func mergePieces<T>(array : [var T], buffer : [var T], compare : (T, T) -> Order.Order, lengths : [var Nat32], pieces : Nat32) {
+  func mergePieces<T>(
+    array : [var T],
+    buffer : [var T],
+    compare : (T, T) -> Order.Order,
+    lengths : [var Nat32],
+    pieces : Nat32,
+  ) {
+    debug assert pieces >= 1;
+
     var count : Nat32 = pieces;
+
     while (count > 1) {
       var i : Nat32 = 0;
       var j : Nat32 = 0;
       var from : Nat32 = 0;
+
       while (i < count) {
         var n : Nat32 = lengths[nat(i)];
+
         if (i +% 1 < count) {
           let mid : Nat32 = from +% n;
           let m : Nat32 = lengths[nat(i +% 1)];
+
           mergeRuns(array, buffer, compare, from, mid, mid +% m);
-          n +%= m
+
+          n +%= m;
         };
+
         lengths[nat(j)] := n;
         from +%= n;
         i +%= 2;
-        j +%= 1
+        j +%= 1;
       };
-      count := j
-    }
-  };
 
-  // The direction of a run: non-decreasing, strictly decreasing, or
-  // non-increasing with equal neighbours somewhere.
-  type Direction = { #ascending; #descending; #descendingWithTies };
-
-  // Returns the length of the run that starts at `start` and its direction.
-  // The run is the longest stretch that is non-decreasing or non-increasing,
-  // whichever the first two unequal elements begin; equal elements before
-  // them belong to it either way. An array whose elements are all equal is
-  // one non-decreasing run. startRun does the same for an immutable array;
-  // keep the two the same.
-  //
-  // The look for runs is the whole cost of a sorted array, so each step
-  // reads only the next element: the one before it, array[k], is kept in
-  // `prev`.
-  //
-  // Here and elsewhere the result of `compare` is switched on rather than
-  // compared with `==`: `==` on a variant calls the compiler's generic
-  // equality, which costs more than checking the tag, and the compiler does
-  // not inline a helper function that would hide the switch.
-  func runLength<T>(array : [var T], compare : (T, T) -> Order.Order, start : Nat32, size : Nat32) : (Nat32, Direction) {
-    let n : Nat32 = size; // A local: a Nat32 parameter is masked at every use.
-    // k is the next element to read; the run so far is array[start, k).
-    var k : Nat32 = start +% 1;
-    if (k == n) return (1, #ascending);
-    var prev = array[nat(k)];
-    var order = compare(prev, array[nat(start)]);
-    k +%= 1;
-    // Equal elements at the start, until the direction shows.
-    label equal while (k < n) {
-      switch order {
-        case (#equal) {};
-        case _ break equal
-      };
-      let next = array[nat(k)];
-      order := compare(next, prev);
-      k +%= 1;
-      prev := next
+      count := j;
     };
-    switch order {
-      case (#less) {
-        var ties = k -% start > 2;
-        label scan while (k < n) {
-          let next = array[nat(k)];
-          switch (compare(next, prev)) {
-            case (#less) { k +%= 1; prev := next };
-            case (#equal) { k +%= 1; prev := next; ties := true };
-            case (#greater) break scan
-          }
-        };
-        (k -% start, if ties #descendingWithTies else #descending)
-      };
-      case _ {
-        label scan while (k < n) {
-          let next = array[nat(k)];
-          switch (compare(next, prev)) {
-            case (#less) break scan;
-            case _ { k +%= 1; prev := next }
-          }
-        };
-        (k -% start, #ascending)
-      }
-    }
   };
 
   // Puts the run array[from, to), found by runLength with direction
   // `direction`, in non-decreasing order, keeping equal elements in their
   // order.
-  func straighten<T>(array : [var T], compare : (T, T) -> Order.Order, from : Nat32, to : Nat32, direction : Direction) {
+  func straighten<T>(
+    array : [var T],
+    compare : (T, T) -> Order.Order,
+    from : Nat32,
+    to : Nat32,
+    direction : Direction,
+  ) {
+    debug assert from < to;
+
     switch direction {
-      case (#ascending) {};
-      case (#descending) reverse(array, from, to);
-      case (#descendingWithTies) {
+      case (#nonDecreasing) {};
+      case (#decreasing) reverse(array, from, to);
+      case (#nonIncreasingTies) {
         reverse(array, from, to);
-        restoreTies(array, compare, from, to)
-      }
-    }
+        restoreTies(array, compare, from, to);
+      };
+    };
   };
 
   // array[from, to) is non-decreasing, and each group of equal elements in
-  // it is in reverse order: a non-increasing run that was reversed. Reverses every group back, so that equal elements are in
-  // their original order and the sort stays stable. It costs one more
-  // comparison per element, paid only by runs with equal neighbours.
-  func restoreTies<T>(array : [var T], compare : (T, T) -> Order.Order, from : Nat32, to : Nat32) {
+  // it is in reverse order: a non-increasing run that was reversed. Reverses
+  // every group back, so that equal elements are in their original order and
+  // the sort stays stable. It costs one more comparison per element, paid
+  // only by runs with equal neighbours.
+  func restoreTies<T>(
+    array : [var T],
+    compare : (T, T) -> Order.Order,
+    from : Nat32,
+    to : Nat32,
+  ) {
+    debug assert from < to;
+
     var group : Nat32 = from; // the first element of the current group
     var k : Nat32 = from +% 1;
     let kEnd : Nat32 = to; // A local: a Nat32 parameter is masked at every use.
     var prev = array[nat(from)];
+
     while (k < kEnd) {
       let next = array[nat(k)];
+
       switch (compare(prev, next)) {
         case (#less) {
           if (k -% group > 1) reverse(array, group, k);
-          group := k
+
+          group := k;
         };
-        case _ {}
+        case _ {};
       };
+
       prev := next;
-      k +%= 1
+      k +%= 1;
     };
-    if (to -% group > 1) reverse(array, group, to)
+
+    if (to -% group > 1) reverse(array, group, to);
   };
 
   // Reverses array[from, to) in place.
   func reverse<T>(array : [var T], from : Nat32, to : Nat32) {
     // Every caller reverses at least 2 elements, so `to - 1` cannot wrap.
     debug assert to -% from >= 2;
+
     var i : Nat32 = from;
     var j : Nat32 = to -% 1;
+
     while (i < j) {
       let t = array[nat(i)];
       array[nat(i)] := array[nat(j)];
       array[nat(j)] := t;
       i +%= 1;
-      j -%= 1
-    }
+      j -%= 1;
+    };
   };
 
   // Merges the neighbouring sorted pieces array[from, mid) and
@@ -536,65 +755,96 @@ module {
   // Either way the writes never overtake the elements of the piece still in
   // the array that have not been read yet. On equal elements the one from
   // the first piece goes first, so the merge is stable.
-  func mergeRuns<T>(array : [var T], buffer : [var T], compare : (T, T) -> Order.Order, from : Nat32, mid : Nat32, to : Nat32) {
+  func mergeRuns<T>(
+    array : [var T],
+    buffer : [var T],
+    compare : (T, T) -> Order.Order,
+    from : Nat32,
+    mid : Nat32,
+    to : Nat32,
+  ) {
+    debug assert from < mid;
+    debug assert mid < to;
+
     switch (compare(array[nat(mid)], array[nat(mid -% 1)])) {
       case (#less) {};
-      case _ return // Already in order.
+      case _ return; // Already in order.
     };
+
     // Locals: a Nat32 parameter is masked at every use.
     let lo : Nat32 = from;
     let lowLen : Nat32 = mid -% from;
     let highLen : Nat32 = to -% mid;
+
     if (lowLen <= highLen) {
       var i : Nat32 = 0;
+
       while (i < lowLen) {
         buffer[nat(i)] := array[nat(lo +% i)];
-        i +%= 1
+        i +%= 1;
       };
+
       mergeFromBuffer(array, buffer, compare, from, mid, to);
-      return
+      return;
     };
+
     let high : Nat32 = mid;
     var j : Nat32 = 0;
+
     while (j < highLen) {
       buffer[nat(j)] := array[nat(high +% j)];
-      j +%= 1
+      j +%= 1;
     };
+
     // array[lo, i] and buffer[0, j] are not merged yet.
     var i : Nat32 = high -% 1;
     j -%= 1;
     var pos : Nat32 = to;
     var iElem = array[nat(i)];
     var jElem = buffer[nat(j)];
+
     label L loop {
       pos -%= 1;
+
       switch (compare(jElem, iElem)) {
         case (#less) {
           array[nat(pos)] := iElem;
+
           if (i == lo) {
             // The rest of the buffer goes to the front.
             loop {
               array[nat(lo +% j)] := buffer[nat(j)];
+
               if (j == 0) break L;
-              j -%= 1
-            }
+
+              j -%= 1;
+            };
           };
+
           i -%= 1;
-          iElem := array[nat(i)]
+          iElem := array[nat(i)];
         };
-        case (_) {
+        case _ {
           array[nat(pos)] := jElem;
+
           if (j == 0) break L;
+
           j -%= 1;
-          jElem := buffer[nat(j)]
-        }
-      }
-    }
+          jElem := buffer[nat(j)];
+        };
+      };
+    };
   };
 
   // Sorts array[0, size), of at least 4 elements, with the merge sort alone.
-  func mergeSortWhole<T>(array : [var T], size : Nat32, compare : (T, T) -> Order.Order) {
-    mergeSortInPlace(array, Prim.Array_init(nat(size / 2), array[0]), compare, 0 : Nat32, size)
+  func mergeSortWhole<T>(
+    array : [var T],
+    size : Nat32,
+    compare : (T, T) -> Order.Order,
+  ) {
+    debug assert size >= 4;
+
+    mergeSortInPlace(array, Prim.Array_init(nat(size / 2), array[0]), compare, 0 : Nat32, size);
   };
 
   // The merge sort. It sorts array[from, to), of at least 4 elements, back
@@ -611,17 +861,25 @@ module {
   // once. The buffer needs half the size of the top-level piece, because the
   // part of the buffer a call writes to is never used by another call at
   // the same time.
-  func mergeSortInPlace<T>(array : [var T], buffer : [var T], compare : (T, T) -> Order.Order, from : Nat32, to : Nat32) {
+  func mergeSortInPlace<T>(
+    array : [var T],
+    buffer : [var T],
+    compare : (T, T) -> Order.Order,
+    from : Nat32,
+    to : Nat32,
+  ) {
     let size : Nat32 = to -% from;
     debug assert size >= 4;
+
     if (size <= 8) {
       InsertionSort.insertionSortSmall(array, array, compare, from, size);
-      return
+      return;
     };
+
     let mid : Nat32 = from +% size / 2;
     mergeSortInPlace(array, buffer, compare, mid, to);
     mergeSortToBuffer(array, buffer, compare, from, mid, 0 : Nat32);
-    mergeFromBuffer(array, buffer, compare, from, mid, to)
+    mergeFromBuffer(array, buffer, compare, from, mid, to);
   };
 
   // Sorts array[from, to), of at least 4 elements, into
@@ -629,18 +887,27 @@ module {
   // overwritten. The lower half is sorted in place in the array, the upper
   // half into the buffer just after where the lower half will go, and
   // mergeIntoBuffer merges the two into buffer[offset, ...).
-  func mergeSortToBuffer<T>(array : [var T], buffer : [var T], compare : (T, T) -> Order.Order, from : Nat32, to : Nat32, offset : Nat32) {
+  func mergeSortToBuffer<T>(
+    array : [var T],
+    buffer : [var T],
+    compare : (T, T) -> Order.Order,
+    from : Nat32,
+    to : Nat32,
+    offset : Nat32,
+  ) {
     let size : Nat32 = to -% from;
     debug assert size >= 4;
+
     if (size <= 8) {
       InsertionSort.insertionSortSmallMove(array, buffer, compare, from, size, offset);
-      return
+      return;
     };
+
     let half : Nat32 = size / 2;
     let mid : Nat32 = from +% half;
     mergeSortInPlace(array, buffer, compare, from, mid);
     mergeSortToBuffer(array, buffer, compare, mid, to, offset +% half);
-    mergeIntoBuffer(array, buffer, compare, from, mid, size, offset)
+    mergeIntoBuffer(array, buffer, compare, from, mid, size, offset);
   };
 
   // Merges two sorted pieces into array[from, to). The first piece is in
@@ -652,15 +919,22 @@ module {
   // it came first in the array, so the merge is stable. When the second
   // piece runs out, the rest of the buffer is copied; when the buffer runs
   // out, the rest of the second piece is already where it belongs.
-  func mergeFromBuffer<T>(array : [var T], buffer : [var T], compare : (T, T) -> Order.Order, from : Nat32, mid : Nat32, to : Nat32) {
+  func mergeFromBuffer<T>(
+    array : [var T],
+    buffer : [var T],
+    compare : (T, T) -> Order.Order,
+    from : Nat32,
+    mid : Nat32,
+    to : Nat32,
+  ) {
     debug assert from < mid;
     debug assert mid < to;
+
     let len : Nat32 = mid -% from;
     let jEnd : Nat32 = to; // A local: a Nat32 parameter is masked at every use.
     var pos : Nat32 = from;
     var i : Nat32 = 0;
     var j : Nat32 = mid;
-
     var iElem = buffer[nat(i)];
     var jElem = array[nat(j)];
 
@@ -670,25 +944,30 @@ module {
           array[nat(pos)] := jElem;
           j +%= 1;
           pos +%= 1;
+
           if (j == jEnd) {
             while (i < len) {
               array[nat(pos)] := buffer[nat(i)];
               i +%= 1;
-              pos +%= 1
+              pos +%= 1;
             };
-            break L
+
+            break L;
           };
-          jElem := array[nat(j)]
+
+          jElem := array[nat(j)];
         };
-        case (_) {
+        case _ {
           array[nat(pos)] := iElem;
           i +%= 1;
           pos +%= 1;
+
           if (i == len) break L;
-          iElem := buffer[nat(i)]
-        }
-      }
-    }
+
+          iElem := buffer[nat(i)];
+        };
+      };
+    };
   };
 
   // The same merge as mergeFromBuffer, with the roles of the array and the
@@ -702,16 +981,24 @@ module {
   // One merge function taking the source and destination arrays as
   // parameters could replace both, but it costs 0.2-0.3% on random input,
   // so the two are kept.
-  func mergeIntoBuffer<T>(array : [var T], buffer : [var T], compare : (T, T) -> Order.Order, from : Nat32, mid : Nat32, size : Nat32, offset : Nat32) {
+  func mergeIntoBuffer<T>(
+    array : [var T],
+    buffer : [var T],
+    compare : (T, T) -> Order.Order,
+    from : Nat32,
+    mid : Nat32,
+    size : Nat32,
+    offset : Nat32,
+  ) {
     debug assert from < mid;
     debug assert mid < from +% size;
+
     let len : Nat32 = mid -% from;
     let iEnd : Nat32 = mid; // A local: a Nat32 parameter is masked at every use.
     var pos : Nat32 = offset;
     var i : Nat32 = from;
     var j : Nat32 = offset +% len;
     let jEnd : Nat32 = offset +% size;
-
     var iElem = array[nat(i)];
     var jElem = buffer[nat(j)];
 
@@ -721,24 +1008,29 @@ module {
           buffer[nat(pos)] := jElem;
           j +%= 1;
           pos +%= 1;
+
           if (j == jEnd) {
             while (i < iEnd) {
               buffer[nat(pos)] := array[nat(i)];
               i +%= 1;
-              pos +%= 1
+              pos +%= 1;
             };
-            break L
+
+            break L;
           };
-          jElem := buffer[nat(j)]
+
+          jElem := buffer[nat(j)];
         };
-        case (_) {
+        case _ {
           buffer[nat(pos)] := iElem;
           i +%= 1;
           pos +%= 1;
+
           if (i == iEnd) break L;
-          iElem := array[nat(i)]
-        }
-      }
-    }
+
+          iElem := array[nat(i)];
+        };
+      };
+    };
   };
-}
+};

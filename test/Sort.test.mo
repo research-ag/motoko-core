@@ -358,6 +358,38 @@ suite(
     );
 
     test(
+      "at 64 elements, two runs of exactly 32 are kept",
+      func() {
+        // 32 is the shortest run kept at 64 elements: n - 1 comparisons to
+        // find the runs and at most n to merge them, where a merge sort of
+        // the whole array takes more
+        let n = 64;
+        let keys = Array.tabulate(n, func i = (i + n / 2) % n);
+        for ((name, result) in [("VarArray.sortInPlace", inPlace(keys)), ("Array.sort", array(keys))].values()) {
+          if (result > (2 * n - 1 : Nat)) Runtime.trap(name # ", two runs of 32: " # result.toText() # " comparisons")
+        }
+      }
+    );
+
+    test(
+      "a run that begins with the equal elements ending a descending run is kept",
+      func() {
+        // [100], 30 zeros, 1 to 18, 15 zeros: the descending run [100, 0,
+        // ..., 0] is too short to keep, and its 30 zeros also start the run
+        // of 48 up to 18. The run is kept: one stretch of 16, the run and
+        // the 15 zeros, within n - 1 + k * (log2(k) + 1) + n * log2(3)
+        // comparisons. If the zeros stayed with the descending run, the run
+        // would have 18 elements and the array would be sorted whole.
+        let n = 64;
+        let keys = Array.tabulate(n, func i = if (i == 0) 100 else if (i <= 30) 0 else if (i <= 48) (i - 30 : Nat) else 0);
+        let bound = (n - 1 : Nat) + 16 * (log2(16) + 1) + n * log2(3);
+        for ((name, result) in [("VarArray.sortInPlace", inPlace(keys)), ("Array.sort", array(keys))].values()) {
+          if (result > bound) Runtime.trap(name # ": " # result.toText() # " comparisons, more than " # bound.toText())
+        }
+      }
+    );
+
+    test(
       "long runs are kept: the comparisons stay within the scan, the sort of the rest and the merges",
       func() {
         // With k elements outside the kept runs and p pieces in all, the
@@ -493,10 +525,23 @@ suite(
       func() {
         // a compare that is not antisymmetric tells the argument order
         // apart: compare(previous, next) == #less means sorted
-        func alwaysLess(_ : Nat, _ : Nat) : Order.Order = #less;
+        // and recording the pairs shows none is skipped
         let keys = [1, 2, 3];
-        let results = [keys.isSorted(alwaysLess), keys.toVarArray<Nat>().isSorted(alwaysLess), List.fromArray<Nat>(keys).isSorted(alwaysLess)];
-        if (results != [true, true, true]) Runtime.trap("isSorted with an asymmetric compare: " # debug_show results)
+        let pairs = List.empty<(Nat, Nat)>();
+        func alwaysLess(a : Nat, b : Nat) : Order.Order {
+          pairs.add((a, b));
+          #less
+        };
+        let sorts : [(Text, () -> Bool)] = [
+          ("Array", func() = keys.isSorted(alwaysLess)),
+          ("VarArray", func() = keys.toVarArray<Nat>().isSorted(alwaysLess)),
+          ("List", func() = List.fromArray<Nat>(keys).isSorted(alwaysLess))
+        ];
+        for ((name, isSorted) in sorts.values()) {
+          pairs.clear();
+          let result = isSorted();
+          if (not result or pairs.toArray() != [(1, 2), (2, 3)]) Runtime.trap(name # ".isSorted with an asymmetric compare: " # debug_show (result, pairs.toArray()))
+        }
       }
     );
     test(

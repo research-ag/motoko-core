@@ -230,7 +230,8 @@ module {
   /// with `k` elements appended takes O(size + k * log(k)). A few sorted arrays joined together
   /// are also sorted faster than an array in random order.
   ///
-  /// Space: O(size), or O(1) for an array that is already sorted: it is returned without a copy.
+  /// Space: O(size), or O(1) for an array of more than 16 elements that is already sorted:
+  /// it is returned without a copy.
   /// *Runtime and space assumes that `compare` runs in O(1) time and space.
   public func sort<T>(self : [T], compare : (implicit : (T, T) -> Order.Order)) : [T] {
     MergeSort.sortArray(self, compare)

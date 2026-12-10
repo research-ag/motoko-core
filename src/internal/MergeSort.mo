@@ -23,12 +23,13 @@
 //   InsertionSort.mo. An insertion sort takes the elements one by one and
 //   moves each one back past the larger elements before it.
 // - 8 < n <= noScanSize (16): the merge sort alone, Merge.mergeSortInPlace. It
-//   splits the array down to pieces of 4 to 8 elements, sorts those by
-//   insertion sort, and merges them back up.
+//   splits the array down to leaves of 4 to 8 elements, sorts those by
+//   insertion sort, and merges them back up. The terms are defined in the
+//   glossary below.
 // - n > noScanSize: naturalSort. Real inputs are often partly in order: a
 //   sorted array with a few elements appended, two sorted arrays put one
 //   after the other, an array sorted the other way round. naturalSort first
-//   looks for runs, stretches of the array that are already in order or in
+//   looks for runs, ranges of the array that are already in order or in
 //   reverse order; it reverses the long reverse ones in place, keeping equal
 //   elements in their order. It keeps the long runs as they are, sorts the
 //   stretches between them with Merge.mergeSortInPlace, and then merges the
@@ -41,6 +42,49 @@
 //
 // sortArray sorts an immutable array into a new one, the same way, and
 // returns an array that is already sorted as it is, without copying it.
+//
+// Glossary
+//
+// - range: array[from, to), the elements from index `from` up to, not
+//   including, index `to`.
+// - non-decreasing: each element is greater than or equal to the one
+//   before it; strictly decreasing: each is less than the one before;
+//   non-increasing: each is less than or equal to the one before.
+// - tie: two neighbours that compare as #equal. A group is a range of
+//   equal neighbours that cannot be made longer.
+// - run: a range that is non-decreasing or non-increasing, as long as the
+//   order lasts. runLength reads one from its first element: equal
+//   elements at the start belong to it, and the first two unequal elements
+//   set its direction.
+// - direction: how a run is ordered, the type Direction: #nonDecreasing,
+//   #decreasing (strictly decreasing), or #nonIncreasingTies (non-increasing
+//   with at least one tie). A descending run is one of the last two.
+// - straighten: put a descending run in non-decreasing order in place. The
+//   run is reversed, which also reverses each of its groups; restoreTies
+//   reverses every group back, so that equal elements keep their order.
+// - look for runs: reading the array for runs, run after run, before
+//   sorting; the tests call it the scan. Arrays of up to noScanSize
+//   elements skip it.
+// - longRun: the shortest run that is kept: max(9, n / 4) below 64
+//   elements and max(32, n / 8) from 64 on.
+// - kept run: a run of at least longRun elements that the sort leaves in
+//   place, straightened, instead of sorting it. Below 64 elements only the
+//   run at the start can be kept.
+// - stretch: a range before, between or after the kept runs. A stretch is
+//   sorted by the top-down merge sort; a stretch is not a run.
+// - piece: a kept run or a stretch. The pieces cover the array in order,
+//   and their lengths are recorded in `lengths`, a stretch marked with
+//   stretchBit until it is sorted.
+// - merge: turning two sorted neighbouring ranges, the low side and the
+//   high side after it, into one sorted range, with one of the two, or the
+//   result, in the buffer.
+// - buffer: memory outside the array that a merge needs, at most half of
+//   the array, allocated once per sort.
+// - top-down merge sort: Merge.mergeSortInPlace. It splits a range into
+//   halves, sorts each half the same way and merges them.
+// - leaf: a range of 4 to 8 elements at the bottom of the top-down merge
+//   sort, sorted by the insertion sort of InsertionSort.mo.
+// - stable: elements that compare as #equal keep their order.
 //
 // The file reads from the bottom up: helpers come before the functions that
 // use them. Three child modules come first, each showing only what the rest
@@ -75,15 +119,15 @@ module {
 
   // The merge sort and its merges. mergeSortWhole and mergeSortInPlace sort
   // a range with the top-down merge sort, and mergeRuns merges two sorted
-  // neighbouring ranges.
+  // neighbouring ranges. The terms are in the glossary at the top.
   module Merge {
     // The same merge as mergeFromBuffer, with the roles of the array and the
-    // buffer swapped, for mergeSortToBuffer. The first piece is in
-    // array[from, mid), the second in buffer[offset + (mid - from),
+    // buffer swapped, for mergeSortToBuffer. The low side is in
+    // array[from, mid), the high side in buffer[offset + (mid - from),
     // offset + size), and the result is written to
-    // buffer[offset, offset + size). When the second piece runs out, the rest
-    // of the first is copied; when the first runs out, the rest of the second
-    // is already in place.
+    // buffer[offset, offset + size). When the high side runs out, the rest
+    // of the low side is copied; when the low side runs out, the rest of the
+    // high side is already in place.
     //
     // One merge function taking the source and destination arrays as
     // parameters could replace both, but it costs 0.2-0.3% on random input,
@@ -100,56 +144,59 @@ module {
       debug assert from < mid;
       debug assert mid < from +% size;
 
-      let len : Nat32 = mid -% from;
-      let iEnd : Nat32 = mid; // A local: a Nat32 parameter is masked at every use.
+      let lowLen : Nat32 = mid -% from;
+      let lowEnd : Nat32 = mid; // A local: a Nat32 parameter is masked at every use.
+      // `low` and `high` are the next unmerged elements of the two sides, and
+      // `pos` is where the next result goes. `pos` stays below `high`, so the
+      // result never overwrites a high element before it is read.
       var pos : Nat32 = offset;
-      var i : Nat32 = from;
-      var j : Nat32 = offset +% len;
-      let jEnd : Nat32 = offset +% size;
-      var iElem = array[nat(i)];
-      var jElem = buffer[nat(j)];
+      var low : Nat32 = from;
+      var high : Nat32 = offset +% lowLen;
+      let highEnd : Nat32 = offset +% size;
+      var lowElem = array[nat(low)];
+      var highElem = buffer[nat(high)];
 
       label L loop {
-        switch (compare(jElem, iElem)) {
+        switch (compare(highElem, lowElem)) {
           case (#less) {
-            buffer[nat(pos)] := jElem;
-            j +%= 1;
+            buffer[nat(pos)] := highElem;
+            high +%= 1;
             pos +%= 1;
 
-            if (j == jEnd) {
-              while (i < iEnd) {
-                buffer[nat(pos)] := array[nat(i)];
-                i +%= 1;
+            if (high == highEnd) {
+              while (low < lowEnd) {
+                buffer[nat(pos)] := array[nat(low)];
+                low +%= 1;
                 pos +%= 1;
               };
 
               break L;
             };
 
-            jElem := buffer[nat(j)];
+            highElem := buffer[nat(high)];
           };
           case _ {
-            buffer[nat(pos)] := iElem;
-            i +%= 1;
+            buffer[nat(pos)] := lowElem;
+            low +%= 1;
             pos +%= 1;
 
-            if (i == iEnd) break L;
+            if (low == lowEnd) break L;
 
-            iElem := array[nat(i)];
+            lowElem := array[nat(low)];
           };
         };
       };
     };
 
-    // Merges two sorted pieces into array[from, to). The first piece is in
+    // Merges two sorted sides into array[from, to). The low side is in
     // buffer[0, mid - from), where mergeSortInPlace or mergeRuns moved it, and
-    // the second is in place in array[mid, to). The smaller of the two front
-    // elements is written at `pos`, from `from` on; `pos` stays below the next
-    // unread element of the second piece, so nothing is overwritten before it
-    // is read. On equal elements the one from the buffer goes first, because
-    // it came first in the array, so the merge is stable. When the second
-    // piece runs out, the rest of the buffer is copied; when the buffer runs
-    // out, the rest of the second piece is already where it belongs.
+    // the high side is in place in array[mid, to). The smaller of the two
+    // front elements is written at `pos`, from `from` on; `pos` stays below
+    // the next unread element of the high side, so nothing is overwritten
+    // before it is read. On equal elements the low one goes first, because it
+    // came first in the array, so the merge is stable. When the high side
+    // runs out, the rest of the buffer is copied; when the buffer runs out,
+    // the rest of the high side is already where it belongs.
     func mergeFromBuffer<T>(
       array : [var T],
       buffer : [var T],
@@ -161,61 +208,62 @@ module {
       debug assert from < mid;
       debug assert mid < to;
 
-      let len : Nat32 = mid -% from;
-      let jEnd : Nat32 = to; // A local: a Nat32 parameter is masked at every use.
+      let lowLen : Nat32 = mid -% from;
+      let highEnd : Nat32 = to; // A local: a Nat32 parameter is masked at every use.
       var pos : Nat32 = from;
-      var i : Nat32 = 0;
-      var j : Nat32 = mid;
-      var iElem = buffer[nat(i)];
-      var jElem = array[nat(j)];
+      var low : Nat32 = 0; // an index into the buffer
+      var high : Nat32 = mid; // an index into the array
+      var lowElem = buffer[nat(low)];
+      var highElem = array[nat(high)];
 
       label L loop {
-        switch (compare(jElem, iElem)) {
+        switch (compare(highElem, lowElem)) {
           case (#less) {
-            array[nat(pos)] := jElem;
-            j +%= 1;
+            array[nat(pos)] := highElem;
+            high +%= 1;
             pos +%= 1;
 
-            if (j == jEnd) {
-              while (i < len) {
-                array[nat(pos)] := buffer[nat(i)];
-                i +%= 1;
+            if (high == highEnd) {
+              while (low < lowLen) {
+                array[nat(pos)] := buffer[nat(low)];
+                low +%= 1;
                 pos +%= 1;
               };
 
               break L;
             };
 
-            jElem := array[nat(j)];
+            highElem := array[nat(high)];
           };
           case _ {
-            array[nat(pos)] := iElem;
-            i +%= 1;
+            array[nat(pos)] := lowElem;
+            low +%= 1;
             pos +%= 1;
 
-            if (i == len) break L;
+            if (low == lowLen) break L;
 
-            iElem := buffer[nat(i)];
+            lowElem := buffer[nat(low)];
           };
         };
       };
     };
 
-    // Merges the neighbouring sorted pieces array[from, mid) and
-    // array[mid, to) into one sorted piece array[from, to). It is used by
-    // naturalSort, whose pieces can have any lengths.
+    // Merges the neighbouring sorted ranges array[from, mid), the low side,
+    // and array[mid, to), the high side, into one sorted range
+    // array[from, to). It is used by naturalSort, whose pieces can have any
+    // lengths.
     //
-    // If the last element of the first piece is not greater than the first
-    // element of the second, the two are already in order and nothing moves.
-    // Otherwise the shorter piece is copied to the buffer, so the buffer needs
-    // only the length of the shorter piece:
-    // - the first piece is shorter: mergeFromBuffer merges from the front,
+    // If the last element of the low side is not greater than the first
+    // element of the high side, the two are already in order and nothing
+    // moves. Otherwise the shorter side is copied to the buffer, so the
+    // buffer needs only the length of the shorter side:
+    // - the low side is shorter: mergeFromBuffer merges from the front,
     //   writing the smallest elements first, from `from` on;
-    // - the second piece is shorter: the loop below merges from the back,
+    // - the high side is shorter: the loop below merges from the back,
     //   writing the largest elements first, from `to - 1` down.
-    // Either way the writes never overtake the elements of the piece still in
-    // the array that have not been read yet. On equal elements the one from
-    // the first piece goes first, so the merge is stable.
+    // Either way the writes never overtake the elements of the side still in
+    // the array that have not been read yet. On equal elements the low one
+    // goes first, so the merge is stable.
     public func mergeRuns<T>(
       array : [var T],
       buffer : [var T],
@@ -233,7 +281,7 @@ module {
       };
 
       // Locals: a Nat32 parameter is masked at every use.
-      let lo : Nat32 = from;
+      let lowStart : Nat32 = from;
       let lowLen : Nat32 = mid -% from;
       let highLen : Nat32 = to -% mid;
 
@@ -241,7 +289,7 @@ module {
         var i : Nat32 = 0;
 
         while (i < lowLen) {
-          buffer[nat(i)] := array[nat(lo +% i)];
+          buffer[nat(i)] := array[nat(lowStart +% i)];
           i +%= 1;
         };
 
@@ -249,49 +297,56 @@ module {
         return;
       };
 
-      let high : Nat32 = mid;
-      var j : Nat32 = 0;
+      let highStart : Nat32 = mid;
+      var i : Nat32 = 0;
 
-      while (j < highLen) {
-        buffer[nat(j)] := array[nat(high +% j)];
-        j +%= 1;
+      while (i < highLen) {
+        buffer[nat(i)] := array[nat(highStart +% i)];
+        i +%= 1;
       };
 
-      // array[lo, i] and buffer[0, j] are not merged yet.
-      var i : Nat32 = high -% 1;
-      j -%= 1;
+      // From the back: `low` and `high` are the last elements not merged yet
+      // of the low side, still in array[lowStart, highStart), and of the high
+      // side, now in buffer[0, highLen). `pos` is where the next largest
+      // element goes; it counts down from `to`.
+      var low : Nat32 = highStart -% 1;
+      var high : Nat32 = highLen -% 1;
       var pos : Nat32 = to;
-      var iElem = array[nat(i)];
-      var jElem = buffer[nat(j)];
+      var lowElem = array[nat(low)];
+      var highElem = buffer[nat(high)];
 
       label L loop {
         pos -%= 1;
 
-        switch (compare(jElem, iElem)) {
+        // On equal elements the high one goes last, so it is written first.
+        switch (compare(highElem, lowElem)) {
           case (#less) {
-            array[nat(pos)] := iElem;
+            array[nat(pos)] := lowElem;
 
-            if (i == lo) {
-              // The rest of the buffer goes to the front.
+            if (low == lowStart) {
+              // The low side is used up: the rest of the buffer goes to the
+              // front, array[lowStart, lowStart + high].
               loop {
-                array[nat(lo +% j)] := buffer[nat(j)];
+                array[nat(lowStart +% high)] := buffer[nat(high)];
 
-                if (j == 0) break L;
+                if (high == 0) break L;
 
-                j -%= 1;
+                high -%= 1;
               };
             };
 
-            i -%= 1;
-            iElem := array[nat(i)];
+            low -%= 1;
+            lowElem := array[nat(low)];
           };
           case _ {
-            array[nat(pos)] := jElem;
+            array[nat(pos)] := highElem;
 
-            if (j == 0) break L;
+            // The high side is used up: the rest of the low side is already
+            // in place.
+            if (high == 0) break L;
 
-            j -%= 1;
-            jElem := buffer[nat(j)];
+            high -%= 1;
+            highElem := buffer[nat(high)];
           };
         };
       };
@@ -327,7 +382,7 @@ module {
 
     // The merge sort. It sorts array[from, to), of at least 4 elements, back
     // into the same place. Up to 8 elements it is an insertion sort. A longer
-    // piece is split into a lower half array[from, mid) and an upper half
+    // range is split into a lower half array[from, mid) and an upper half
     // array[mid, to): the upper half is sorted in place, the lower half is
     // sorted into the start of the buffer by mergeSortToBuffer, and
     // mergeFromBuffer merges the two back into array[from, to). The lower
@@ -336,7 +391,7 @@ module {
     // mergeSortToBuffer does the same with the roles swapped, so the halves
     // are sorted into the array and into the buffer in turn, level by level,
     // and no level copies its result back: each level writes each element
-    // once. The buffer needs half the size of the top-level piece, because the
+    // once. The buffer needs half the size of the top-level range, because the
     // part of the buffer a call writes to is never used by another call at
     // the same time.
     public func mergeSortInPlace<T>(
@@ -373,22 +428,23 @@ module {
   };
 
   // Runs: finding them, and putting a descending one in non-decreasing
-  // order.
+  // order (straighten). Runs, directions, ties and groups are defined in the
+  // glossary at the top.
   module Runs {
     // Reverses array[from, to) in place.
     func reverse<T>(array : [var T], from : Nat32, to : Nat32) {
       // Every caller reverses at least 2 elements, so `to - 1` cannot wrap.
       debug assert to -% from >= 2;
 
-      var i : Nat32 = from;
-      var j : Nat32 = to -% 1;
+      var left : Nat32 = from;
+      var right : Nat32 = to -% 1;
 
-      while (i < j) {
-        let t = array[nat(i)];
-        array[nat(i)] := array[nat(j)];
-        array[nat(j)] := t;
-        i +%= 1;
-        j -%= 1;
+      while (left < right) {
+        let t = array[nat(left)];
+        array[nat(left)] := array[nat(right)];
+        array[nat(right)] := t;
+        left +%= 1;
+        right -%= 1;
       };
     };
 
@@ -406,24 +462,26 @@ module {
       debug assert from < to;
 
       var group : Nat32 = from; // the first element of the current group
-      var k : Nat32 = from +% 1;
-      let kEnd : Nat32 = to; // A local: a Nat32 parameter is masked at every use.
+      var cursor : Nat32 = from +% 1;
+      let end : Nat32 = to; // A local: a Nat32 parameter is masked at every use.
       var prev = array[nat(from)];
 
-      while (k < kEnd) {
-        let next = array[nat(k)];
+      while (cursor < end) {
+        let next = array[nat(cursor)];
 
+        // In a non-decreasing range, #less ends the group: reverse it if it
+        // has more than one element, and start the next one at `cursor`.
         switch (compare(prev, next)) {
           case (#less) {
-            if (k -% group > 1) reverse(array, group, k);
+            if (cursor -% group > 1) reverse(array, group, cursor);
 
-            group := k;
+            group := cursor;
           };
           case _ {};
         };
 
         prev := next;
-        k +%= 1;
+        cursor +%= 1;
       };
 
       if (to -% group > 1) reverse(array, group, to);
@@ -459,66 +517,68 @@ module {
     public func startRun<T>(array : [T], compare : (T, T) -> Order.Order, size : Nat32) : (Nat32, Direction) {
       debug assert size > noScanSize;
 
-      let n : Nat32 = size; // A local: a Nat32 parameter is masked at every use.
-      // k is the next element to read; the run so far is array[0, k).
-      var k : Nat32 = 2;
+      let end : Nat32 = size; // A local: a Nat32 parameter is masked at every use.
+      // `cursor` is the next element to read; the run so far is
+      // array[0, cursor).
+      var cursor : Nat32 = 2;
       var prev = array[1];
       var order = compare(prev, array[0]);
 
       // Equal elements at the start, until the direction shows.
-      label equal while (k < n) {
+      label equal while (cursor < end) {
         switch order {
           case (#equal) {};
           case _ break equal;
         };
 
-        let next = array[nat(k)];
+        let next = array[nat(cursor)];
         order := compare(next, prev);
-        k +%= 1;
+        cursor +%= 1;
         prev := next;
       };
 
       switch order {
         case (#less) {
-          var ties = k > 2;
+          // More than two elements read: the ones before the last two were
+          // equal, so the run already has a tie.
+          var ties = cursor > 2;
 
-          label scan while (k < n) {
-            let next = array[nat(k)];
+          label scan while (cursor < end) {
+            let next = array[nat(cursor)];
 
             switch (compare(next, prev)) {
-              case (#less) { k +%= 1; prev := next };
-              case (#equal) { k +%= 1; prev := next; ties := true };
+              case (#less) { cursor +%= 1; prev := next };
+              case (#equal) { cursor +%= 1; prev := next; ties := true };
               case (#greater) break scan;
             };
           };
 
-          (k, if ties #nonIncreasingTies else #decreasing);
+          (cursor, if ties #nonIncreasingTies else #decreasing);
         };
         case _ {
-          label scan while (k < n) {
-            let next = array[nat(k)];
+          label scan while (cursor < end) {
+            let next = array[nat(cursor)];
 
             switch (compare(next, prev)) {
               case (#less) break scan;
-              case _ { k +%= 1; prev := next };
+              case _ { cursor +%= 1; prev := next };
             };
           };
 
-          (k, #nonDecreasing);
+          (cursor, #nonDecreasing);
         };
       };
     };
 
     // Returns the length of the run that starts at `start` and its direction.
-    // The run is the longest stretch that is non-decreasing or non-increasing,
+    // The run is the longest range that is non-decreasing or non-increasing,
     // whichever the first two unequal elements begin; equal elements before
     // them belong to it either way. An array whose elements are all equal is
     // one non-decreasing run. startRun does the same for an immutable array;
     // keep the two the same.
     //
     // The look for runs is the whole cost of a sorted array, so each step
-    // reads only the next element: the one before it, array[k], is kept in
-    // `prev`.
+    // reads only the next element: the one before it is kept in `prev`.
     //
     // Here and elsewhere the result of `compare` is switched on rather than
     // compared with `==`: `==` on a variant calls the compiler's generic
@@ -532,56 +592,59 @@ module {
     ) : (Nat32, Direction) {
       debug assert start < size;
 
-      let n : Nat32 = size; // A local: a Nat32 parameter is masked at every use.
-      // k is the next element to read; the run so far is array[start, k).
-      var k : Nat32 = start +% 1;
+      let end : Nat32 = size; // A local: a Nat32 parameter is masked at every use.
+      // `cursor` is the next element to read; the run so far is
+      // array[start, cursor).
+      var cursor : Nat32 = start +% 1;
 
-      if (k == n) return (1, #nonDecreasing);
+      if (cursor == end) return (1, #nonDecreasing);
 
-      var prev = array[nat(k)];
+      var prev = array[nat(cursor)];
       var order = compare(prev, array[nat(start)]);
-      k +%= 1;
+      cursor +%= 1;
 
       // Equal elements at the start, until the direction shows.
-      label equal while (k < n) {
+      label equal while (cursor < end) {
         switch order {
           case (#equal) {};
           case _ break equal;
         };
 
-        let next = array[nat(k)];
+        let next = array[nat(cursor)];
         order := compare(next, prev);
-        k +%= 1;
+        cursor +%= 1;
         prev := next;
       };
 
       switch order {
         case (#less) {
-          var ties = k -% start > 2;
+          // More than two elements read: the ones before the last two were
+          // equal, so the run already has a tie.
+          var ties = cursor -% start > 2;
 
-          label scan while (k < n) {
-            let next = array[nat(k)];
+          label scan while (cursor < end) {
+            let next = array[nat(cursor)];
 
             switch (compare(next, prev)) {
-              case (#less) { k +%= 1; prev := next };
-              case (#equal) { k +%= 1; prev := next; ties := true };
+              case (#less) { cursor +%= 1; prev := next };
+              case (#equal) { cursor +%= 1; prev := next; ties := true };
               case (#greater) break scan;
             };
           };
 
-          (k -% start, if ties #nonIncreasingTies else #decreasing);
+          (cursor -% start, if ties #nonIncreasingTies else #decreasing);
         };
         case _ {
-          label scan while (k < n) {
-            let next = array[nat(k)];
+          label scan while (cursor < end) {
+            let next = array[nat(cursor)];
 
             switch (compare(next, prev)) {
               case (#less) break scan;
-              case _ { k +%= 1; prev := next };
+              case _ { cursor +%= 1; prev := next };
             };
           };
 
-          (k -% start, #nonDecreasing);
+          (cursor -% start, #nonDecreasing);
         };
       };
     };
@@ -602,18 +665,20 @@ module {
 
       let dest = Prim.Array_init(nat(size), array[0]);
       // Locals: a Nat32 parameter is masked at every use.
-      let n : Nat32 = size;
+      let end : Nat32 = size;
       let runEnd : Nat32 = len;
-      var i : Nat32 = 0;
+      // The elements copied so far, dest[0, copied); the run first, then the
+      // rest in order.
+      var copied : Nat32 = 0;
 
       switch direction {
         case (#nonDecreasing) {};
         case _ {
           let lastOfRun : Nat32 = runEnd -% 1;
 
-          while (i < runEnd) {
-            dest[nat(i)] := array[nat(lastOfRun -% i)];
-            i +%= 1;
+          while (copied < runEnd) {
+            dest[nat(copied)] := array[nat(lastOfRun -% copied)];
+            copied +%= 1;
           };
         };
       };
@@ -623,9 +688,9 @@ module {
         case _ {};
       };
 
-      while (i < n) {
-        dest[nat(i)] := array[nat(i)];
-        i +%= 1;
+      while (copied < end) {
+        dest[nat(copied)] := array[nat(copied)];
+        copied +%= 1;
       };
 
       dest;
@@ -641,8 +706,10 @@ module {
     // from that point on, so a run the look jumps into loses its first elements
     // to the stretch before it: fewer than longRun / 2, which keeps every run
     // of at least 1.5 * longRun. A descending run with ties ends with a group
-    // of equal elements that can also begin the next run; after a short one,
-    // the look starts at that group, so the next run keeps it. A kept
+    // of equal elements that can also begin the next run. After a short one
+    // of more than longRun / 2 elements, the look starts at that group, so
+    // the next run keeps it. A shorter one is jumped as any short run is, and
+    // its group can go to the stretch with the elements jumped. A kept
     // descending run keeps its group, and the run after it starts after it.
     //
     // The look stops when fewer than longRun elements are left, since no run
@@ -693,17 +760,20 @@ module {
           };
         } else if (len > 0) start +%= longRun / 2;
 
+        // Fewer than longRun elements left from `start`: no run there can be
+        // kept.
         if (start > size -% longRun) return (size, 0);
 
-        let (l, d) = runLength(array, compare, start, size);
-        len := l;
-        direction := d;
+        let (nextLen, nextDirection) = runLength(array, compare, start, size);
+        len := nextLen;
+        direction := nextDirection;
       };
     };
   };
 
   // naturalSort from 64 elements on, where the array is split into kept
-  // runs and the stretches between them.
+  // runs and the stretches between them. Kept runs, stretches and pieces
+  // are defined in the glossary at the top.
   module Pieces {
     // Writes the lengths of the pieces into `lengths`, in order, stretches
     // marked with stretchBit, and returns how many there are: the kept runs,
@@ -734,9 +804,9 @@ module {
         lengths[nat(count)] := len;
         count +%= 1;
         end := start +% len;
-        let (s, l) = Runs.nextRun(array, compare, size, longRun, end, 0 : Nat32, #nonDecreasing);
-        start := s;
-        len := l;
+        let (nextStart, nextLen) = Runs.nextRun(array, compare, size, longRun, end, 0 : Nat32, #nonDecreasing);
+        start := nextStart;
+        len := nextLen;
       };
 
       if (size > end) {
@@ -757,26 +827,27 @@ module {
       lengths : [var Nat32],
       count : Nat32,
     ) {
-      let pieces : Nat32 = count; // A local: a Nat32 parameter is masked at every use.
+      let pieceCount : Nat32 = count; // A local: a Nat32 parameter is masked at every use.
       var from : Nat32 = 0;
-      var i : Nat32 = 0;
+      var piece : Nat32 = 0;
 
-      while (i < pieces) {
-        let l : Nat32 = lengths[nat(i)];
-        let n : Nat32 = l & lengthMask;
+      while (piece < pieceCount) {
+        let entry : Nat32 = lengths[nat(piece)];
+        let len : Nat32 = entry & lengthMask;
 
-        if (l > lengthMask) {
-          if (n > 8) {
-            Merge.mergeSortInPlace(array, buffer, compare, from, from +% n);
-          } else if (n > 1) {
-            InsertionSort.insertionSortSmall(array, array, compare, from, n);
+        // Above lengthMask means stretchBit is set: a stretch to sort.
+        if (entry > lengthMask) {
+          if (len > 8) {
+            Merge.mergeSortInPlace(array, buffer, compare, from, from +% len);
+          } else if (len > 1) {
+            InsertionSort.insertionSortSmall(array, array, compare, from, len);
           };
 
-          lengths[nat(i)] := n;
+          lengths[nat(piece)] := len;
         };
 
-        from +%= n;
-        i +%= 1;
+        from +%= len;
+        piece +%= 1;
       };
     };
 
@@ -797,29 +868,31 @@ module {
       var count : Nat32 = pieces;
 
       while (count > 1) {
-        var i : Nat32 = 0;
-        var j : Nat32 = 0;
+        var read : Nat32 = 0;
+        var written : Nat32 = 0;
         var from : Nat32 = 0;
 
-        while (i < count) {
-          var n : Nat32 = lengths[nat(i)];
+        while (read < count) {
+          var len : Nat32 = lengths[nat(read)];
 
-          if (i +% 1 < count) {
-            let mid : Nat32 = from +% n;
-            let m : Nat32 = lengths[nat(i +% 1)];
+          if (read +% 1 < count) {
+            let mid : Nat32 = from +% len;
+            let nextLen : Nat32 = lengths[nat(read +% 1)];
 
-            Merge.mergeRuns(array, buffer, compare, from, mid, mid +% m);
+            Merge.mergeRuns(array, buffer, compare, from, mid, mid +% nextLen);
 
-            n +%= m;
+            len +%= nextLen;
           };
 
-          lengths[nat(j)] := n;
-          from +%= n;
-          i +%= 2;
-          j +%= 1;
+          // `written` <= `read`, and lengths[read] and lengths[read + 1] are
+          // read already, so this never overwrites a length not read yet.
+          lengths[nat(written)] := len;
+          from +%= len;
+          read +%= 2;
+          written +%= 1;
         };
 
-        count := j;
+        count := written;
       };
     };
 
@@ -867,17 +940,19 @@ module {
       // min(size / 2, size - the longest piece).
       var longest : Nat32 = 0;
       var stretchNeed : Nat32 = 0;
-      var i : Nat32 = 0;
+      var piece : Nat32 = 0;
 
-      while (i < count) {
-        let l : Nat32 = lengths[nat(i)];
-        let n : Nat32 = l & lengthMask;
+      while (piece < count) {
+        let entry : Nat32 = lengths[nat(piece)];
+        let len : Nat32 = entry & lengthMask;
 
-        if (n > longest) longest := n;
+        if (len > longest) longest := len;
 
-        if (l > lengthMask and n / 2 > stretchNeed) stretchNeed := n / 2;
+        // A stretch (stretchBit set) is sorted with half its length in the
+        // buffer.
+        if (entry > lengthMask and len / 2 > stretchNeed) stretchNeed := len / 2;
 
-        i +%= 1;
+        piece +%= 1;
       };
 
       let mergeNeed : Nat32 = if (size -% longest < size / 2) size -% longest else size / 2;
@@ -895,10 +970,10 @@ module {
     debug assert size >= 2 and size <= noScanSize;
 
     let dest = Prim.Array_init(nat(size), array[0]);
-    let n : Nat32 = size; // A local: a Nat32 parameter is masked at every use.
+    let end : Nat32 = size; // A local: a Nat32 parameter is masked at every use.
     var i : Nat32 = 0;
 
-    while (i < n) {
+    while (i < end) {
       dest[nat(i)] := array[nat(i)];
       i +%= 1;
     };
@@ -916,10 +991,8 @@ module {
   // the runs already in it. `firstRun` is the length of a non-decreasing run
   // known to be at the start, or 0 if none is known.
   //
-  // A run is a stretch of the array that is non-decreasing, or
-  // non-increasing; a kept non-increasing run is reversed in place. Equal
-  // elements in it would then be in reverse order, so each group of them is
-  // reversed back (restoreTies), and the sort stays stable.
+  // A kept descending run is straightened in place, so the sort stays
+  // stable. The terms are in the glossary at the top.
   //
   // Only long runs are kept: at least `longRun` elements, which is an eighth
   // of the array but at least 32. Merging a short run with the rest costs
@@ -971,6 +1044,7 @@ module {
     // Below 64 elements only the run at the start is kept: sort the rest and
     // merge the two.
     let rest : Nat32 = size -% len;
+    // Sorting the rest needs rest / 2, and the merge the shorter side:
     // min(rest, max(len, rest / 2)).
     let bufferSize : Nat32 = if (len >= rest) rest else if (len > rest / 2) len else rest / 2;
     let buffer = Prim.Array_init(nat(bufferSize), array[0]);

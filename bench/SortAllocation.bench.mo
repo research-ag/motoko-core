@@ -9,7 +9,7 @@ import PRNG "../src/internal/PRNG";
 
 module {
   public func init() : Bench.V1 {
-    let description = "The inputs on which the sorts allocate the most, records sorted by `Nat.compare` on their `key` field. Random keys, where `VarArray.sortInPlace` allocates a buffer of half the array; and random keys with one long run, of 1.5 * `max(32, n / 8)` elements from n / 8 on (from 17 to 63 elements, a run of `max(9, n / 4)` at the start), which the sort keeps: it then records the pieces in two arrays of at most 17 slots on top of a buffer that is still half the array, since the final merge needs it. Sizes just above a power of two make `Iter.sort` double its collection array once more for one element. Up to 256 elements each cell sorts 1,000 different arrays, at 1,024 and 1,025 elements 10, above one. Each cell sorts its own arrays, built before the measurement.";
+    let description = "The inputs on which the sorts allocate the most, records sorted by `Nat.compare` on their `key` field. Random keys, where `VarArray.sortInPlace` allocates a buffer of half the array; and random keys with one long run, of 1.5 * `max(32, n / 8)` elements from n / 8 on (from 17 to 63 elements, a run of `max(9, n / 4)` at the start), which the sort keeps: it then records the pieces in one array of at most 17 slots on top of a buffer that is still half the array, since the final merge needs it. Sizes just above a power of two make `Iter.sort` double its collection array once more for one element. Up to 256 elements each cell sorts 1,000 different arrays, at 1,024 and 1,025 elements 10, above one. Each cell sorts its own arrays, built before the measurement.";
 
     let rng = PRNG.sfc64a();
     rng.init(0x5f5f_5f5f_5f5f_5f5f);

@@ -1,6 +1,6 @@
 // Insertion sort of 1 to 8 elements, for MergeSort.mo. It sorts arrays of up
-// to 8 elements, and the pieces of 4 to 8 elements at the bottom of the
-// merge sort.
+// to 8 elements, and the leaves of the merge sort, of 4 to 8 elements (see
+// the glossary at the top of MergeSort.mo).
 //
 // An insertion sort takes the elements one by one and moves each one back
 // past the larger elements before it, so the elements taken so far are

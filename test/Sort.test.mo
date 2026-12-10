@@ -9,6 +9,10 @@
 // ascending, and it holds every input element once. checkStableSort checks
 // that without sorting anything itself.
 //
+// Runs, kept runs, stretches, pieces, ties, leaves and the scan (the look
+// for runs) are the terms of the glossary at the top of
+// src/internal/MergeSort.mo.
+//
 // The small sizes are exhaustive, because sortInPlace sorts up to 8
 // elements, and the halves of merge sort, with unrolled insertion sorts in
 // src/internal/InsertionSort.mo, one case per length.

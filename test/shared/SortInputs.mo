@@ -1,6 +1,7 @@
 // Inputs for the sort tests of Array and VarArray, chosen so that every
 // path of the sort runs: insertion sort up to 8 elements, merge sort alone
-// up to 16, a run at the start up to 63, runs anywhere from 64 on. Each
+// up to 16, a run at the start up to 63, runs anywhere from 64 on (runs
+// and the other terms are defined in the glossary of MergeSort.mo). Each
 // shape is tried at each size; test/Sort.test.mo checks stability and many
 // more shapes across all the sorts.
 

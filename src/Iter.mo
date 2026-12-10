@@ -813,7 +813,9 @@ module {
   /// O(size + k * log(k)).
   ///
   /// Space: O(size). Until its `next` returns `null`, the sorted iterator can hold memory
-  /// for up to twice `size` elements, and for at least 16.
+  /// for up to twice `size` elements, and for at least 16. After that it holds none, unless
+  /// `size` is exactly a power of two from 16 up: then it holds `size` elements for as long
+  /// as the iterator exists.
   ///
   /// *Runtime and space assumes that `compare` runs in O(1) time and space.
   public func sort<T>(self : Iter<T>, compare : (implicit : (T, T) -> Order.Order)) : Iter<T> {
@@ -821,8 +823,10 @@ module {
     // then sorts the collected elements in place, in that array: fewer
     // instructions and less memory than toVarArray, which links a node per
     // element and then copies twice. The array may be up to twice as large
-    // as the number of elements, and has at least 16 slots; the iterator
-    // keeps it until its next returns null.
+    // as the number of elements, and has at least 16 slots. A partly filled
+    // array is let go when next returns null; an exactly full one, which
+    // has no spare slots, is iterated by its own values() and kept for as
+    // long as the iterator exists.
     // The counts are Nat32: Nat arithmetic is a call per operation. The
     // capacity doubles with a checked `*`, so it traps before a count could
     // wrap, as MergeSort.sortInPlace, which takes a Nat32 size, would.
@@ -855,15 +859,15 @@ module {
   // with the last element instead costs a comparison per element: 0.2-1.3%.
   func prefixValues<T>(array : [var T], size : Nat32) : Iter<T> {
     var rest = array;
-    var i : Nat32 = 0;
+    var returned : Nat32 = 0; // the elements returned so far
     object {
       public func next() : ?T {
-        if (i == size) {
+        if (returned == size) {
           if (rest.size() > 0) rest := [var];
           return null
         };
-        let value = rest[Prim.nat32ToNat(i)];
-        i +%= 1;
+        let value = rest[Prim.nat32ToNat(returned)];
+        returned +%= 1;
         ?value
       }
     }

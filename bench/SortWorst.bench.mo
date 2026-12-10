@@ -14,7 +14,8 @@ module {
     rng.init(0x5f5f_5f5f_5f5f_5f5f);
     func next() : Nat = (rng.next() >> 33).toNat();
 
-    // the length of the shortest run the sort keeps anywhere, as in MergeSort.naturalSort
+    // longRun, the length of the shortest run the sort keeps anywhere (see
+    // the glossary of src/internal/MergeSort.mo)
     func longRun(n : Nat) : Nat = if (n < 64) Nat.max(9, n / 4) else Nat.max(32, n / 8);
 
     // `vals`, sorted, arranged so that the merge sort makes the most

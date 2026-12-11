@@ -877,10 +877,16 @@ module {
     };
 
     // Merges neighbouring sorted pieces in pairs, round by round, until one
-    // is left; with at most 2 * log2(size) + 1 pieces (17 below 8,192
-    // elements, 35 at 100,000) that is close enough to an optimal merge order. Piece i has lengths[i] elements and starts where piece
-    // i - 1 ends; `lengths` is overwritten. `buffer` must hold the shorter
-    // side of every merge.
+    // is left. There are at most 2 * log2(size) + 1 pieces (17 below 8,192
+    // elements, 35 at 100,000), so at most 6 rounds. A long piece among
+    // short ones is merged again in every round; merging the two neighbours
+    // with the fewest elements first would save up to 33% there
+    // (bench/SortMergeOrder.bench.mo), but it was measured and not taken: a
+    // merge costs as much as the keys of its two sides overlap, not their
+    // lengths, and on a sorted array with a random middle that order makes
+    // 5-10% more comparisons and up to 17% more instructions. Piece i has
+    // lengths[i] elements and starts where piece i - 1 ends; `lengths` is
+    // overwritten. `buffer` must hold the shorter side of every merge.
     func mergePieces<T>(
       array : [var T],
       buffer : [var T],

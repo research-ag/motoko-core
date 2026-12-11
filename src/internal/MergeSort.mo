@@ -70,7 +70,7 @@
 //   elements skip it.
 // - longRun: the shortest run that is kept: max(9, n / 4) below 64
 //   elements, max(32, n / 8) from 64 to 8,191, and n / log2(n) from 8,192
-//   on, where log2(n) is the number of bits of n.
+//   on, where log2(n) is the number of bits of n; longRunFor computes it.
 // - kept run: a run of at least longRun elements that the sort leaves in
 //   place, straightened, instead of sorting it. Below 64 elements only the
 //   run at the start can be kept.
@@ -120,6 +120,27 @@ module {
   // The direction of a run: non-decreasing, strictly decreasing, or
   // non-increasing with equal neighbours somewhere.
   type Direction = { #nonDecreasing; #decreasing; #nonIncreasingTies };
+
+  // longRun for an array of `size` elements, the length of the shortest run
+  // that is kept: max(9, size / 4) below 64 elements, max(32, size / 8)
+  // from 64 to 8,191, and size / log2(size) from 8,192 on, log2(size) being
+  // the number of bits of size (14 to 32).
+  //
+  // Merging a short run with the rest costs more than sorting it along with
+  // its neighbours. Keeping a run of p elements saves about p * log2(size)
+  // element moves and costs a merge of the whole array, so it pays from
+  // about size / log2(size). Below 8,192 elements that costs random input
+  // and runs just too short to keep up to 0.7% more (the look for runs
+  // reads more short runs to their end), so an eighth stays there. Below 64
+  // elements only the run at the start is kept, and a run of less than a
+  // quarter of the array saves less than the merge costs.
+  func longRunFor(size : Nat32) : Nat32 {
+    if (size < 36) 9
+    else if (size < 64) size / 4
+    else if (size < 256) 32
+    else if (size < 8192) size / 8
+    else size / (32 -% Prim.clzNat32(size))
+  };
 
   // The merge sort and its merges. mergeSortWhole and mergeSortInPlace sort
   // a range with the top-down merge sort, and mergeRuns merges two sorted
@@ -998,17 +1019,9 @@ module {
   // A kept descending run is straightened in place, so the sort stays
   // stable. The terms are in the glossary at the top.
   //
-  // Only long runs are kept: at least `longRun` elements, which is an eighth
-  // of the array but at least 32, and from 8,192 elements on n / log2(n).
-  // Merging a short run with the rest costs more than sorting it along with
-  // its neighbours. Keeping a run of p elements saves about p * log2(n)
-  // element moves and costs a merge of n, so it pays from about
-  // n / log2(n). Below 8,192 elements n / log2(n) costs random input and
-  // runs just too short to keep up to 0.7% more (the look for runs reads
-  // more short runs to their end), so an eighth stays there. Below 64 elements only
-  // the run at the start is kept, if it has at least a quarter of the array
-  // and at least 9 elements; the rest of the array is then sorted and merged
-  // with it. A shorter run there saves less than the merge costs.
+  // Only long runs are kept: at least longRunFor(size) elements, which says
+  // how long and why. Below 64 elements only the run at the start is kept,
+  // and the rest of the array is then sorted and merged with it.
   //
   // From 64 elements on, sortPieces splits the array into kept runs and the
   // stretches between them, sorts the stretches and merges the pieces.
@@ -1021,14 +1034,7 @@ module {
     debug assert size > noScanSize;
     debug assert firstRun <= size;
 
-    // max(size / 4, 9) below 64 elements, max(size / 8, 32) from 64 to
-    // 8,191, and size / log2(size) from 8,192 on, log2(size) being the
-    // number of bits of size (14 to 32).
-    let longRun : Nat32 = if (size < 36) 9
-    else if (size < 64) size / 4
-    else if (size < 256) 32
-    else if (size < 8192) size / 8
-    else size / (32 -% Prim.clzNat32(size));
+    let longRun = longRunFor(size);
 
     // The run at the start, checked before anything is allocated.
     let (len, direction) = if (firstRun > 0) {
@@ -1121,9 +1127,7 @@ module {
     // on to sortPieces.
     if (size >= 64) switch direction {
       case (#nonIncreasingTies) {
-        let longRun : Nat32 = if (size < 256) 32
-        else if (size < 8192) size / 8
-        else size / (32 -% Prim.clzNat32(size));
+        let longRun = longRunFor(size);
 
         if (len < longRun) {
           let dest = Runs.copyStartRun(array, compare, size, 1 : Nat32, #nonDecreasing);

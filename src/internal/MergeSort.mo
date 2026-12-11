@@ -14,8 +14,10 @@
 // half move to a buffer first. The buffer holds at most half the array, and
 // it is the only memory sortInPlace allocates that grows with the array;
 // from 64 elements on, when naturalSort keeps a run, it also allocates an
-// array of at most 17 slots that records the pieces. sortArray also
-// allocates a mutable copy and the result.
+// array that records the pieces: at most 17 slots below 8,192 elements,
+// 2 * log2(n) + 1 from 8,192 on, log2(n) being the number of bits of n
+// (35 slots at 100,000). sortArray also allocates a mutable copy and the
+// result.
 //
 // What runs depends on the size n of the array:
 //
@@ -38,7 +40,8 @@
 //   alone costs, plus the few comparisons spent looking for runs. Timsort,
 //   the sort of Python and Java, uses the order already present in the same
 //   way; this version is simpler and only keeps long runs, of at least an
-//   eighth of the array, where it finds them.
+//   eighth of the array, or n / log2(n) elements on large arrays, where it
+//   finds them.
 //
 // sortArray sorts an immutable array into a new one, the same way, and
 // returns an array that is already sorted as it is, without copying it.
@@ -66,7 +69,8 @@
 //   sorting; the tests call it the scan. Arrays of up to noScanSize
 //   elements skip it.
 // - longRun: the shortest run that is kept: max(9, n / 4) below 64
-//   elements and max(32, n / 8) from 64 on.
+//   elements, max(32, n / 8) from 64 to 8,191, and n / log2(n) from 8,192
+//   on, where log2(n) is the number of bits of n.
 // - kept run: a run of at least longRun elements that the sort leaves in
 //   place, straightened, instead of sorting it. Below 64 elements only the
 //   run at the start can be kept.
@@ -852,8 +856,8 @@ module {
     };
 
     // Merges neighbouring sorted pieces in pairs, round by round, until one
-    // is left; with at most 17 pieces that is close enough to an optimal
-    // merge order. Piece i has lengths[i] elements and starts where piece
+    // is left; with at most 2 * log2(size) + 1 pieces (17 below 8,192
+    // elements, 35 at 100,000) that is close enough to an optimal merge order. Piece i has lengths[i] elements and starts where piece
     // i - 1 ends; `lengths` is overwritten. `buffer` must hold the shorter
     // side of every merge.
     func mergePieces<T>(
@@ -995,8 +999,13 @@ module {
   // stable. The terms are in the glossary at the top.
   //
   // Only long runs are kept: at least `longRun` elements, which is an eighth
-  // of the array but at least 32. Merging a short run with the rest costs
-  // more than sorting it along with its neighbours. Below 64 elements only
+  // of the array but at least 32, and from 8,192 elements on n / log2(n).
+  // Merging a short run with the rest costs more than sorting it along with
+  // its neighbours. Keeping a run of p elements saves about p * log2(n)
+  // element moves and costs a merge of n, so it pays from about
+  // n / log2(n). Below 8,192 elements n / log2(n) costs random input and
+  // runs just too short to keep up to 0.7% more (the look for runs reads
+  // more short runs to their end), so an eighth stays there. Below 64 elements only
   // the run at the start is kept, if it has at least a quarter of the array
   // and at least 9 elements; the rest of the array is then sorted and merged
   // with it. A shorter run there saves less than the merge costs.
@@ -1012,11 +1021,14 @@ module {
     debug assert size > noScanSize;
     debug assert firstRun <= size;
 
-    // max(size / 4, 9) below 64 elements and max(size / 8, 32) from 64 on.
+    // max(size / 4, 9) below 64 elements, max(size / 8, 32) from 64 to
+    // 8,191, and size / log2(size) from 8,192 on, log2(size) being the
+    // number of bits of size (14 to 32).
     let longRun : Nat32 = if (size < 36) 9
     else if (size < 64) size / 4
     else if (size < 256) 32
-    else size / 8;
+    else if (size < 8192) size / 8
+    else size / (32 -% Prim.clzNat32(size));
 
     // The run at the start, checked before anything is allocated.
     let (len, direction) = if (firstRun > 0) {
@@ -1109,7 +1121,9 @@ module {
     // on to sortPieces.
     if (size >= 64) switch direction {
       case (#nonIncreasingTies) {
-        let longRun : Nat32 = if (size < 256) 32 else size / 8;
+        let longRun : Nat32 = if (size < 256) 32
+        else if (size < 8192) size / 8
+        else size / (32 -% Prim.clzNat32(size));
 
         if (len < longRun) {
           let dest = Runs.copyStartRun(array, compare, size, 1 : Nat32, #nonDecreasing);

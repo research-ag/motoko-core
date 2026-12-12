@@ -730,17 +730,25 @@ module {
     // or longRun / 2 elements after it began if that is further. A run is kept
     // from that point on, so a run the look jumps into loses its first elements
     // to the stretch before it: fewer than longRun / 2, which keeps every run
-    // of at least 1.5 * longRun. A descending run with ties ends with a group
-    // of equal elements that can also begin the next run. After a short one
-    // of more than longRun / 2 elements, the look starts at that group, so
-    // the next run keeps it, but never before longRun / 2 elements after the
-    // short run began: the next run then loses fewer than longRun / 2
-    // elements, as after a jump, and the look moves on by at least
+    // of at least 1.5 * longRun, but for one case below. A descending run with
+    // ties ends with a group of equal elements that can also begin the next
+    // run. After a short one of more than longRun / 2 elements, the look starts
+    // at that group, so the next run keeps it, but never before longRun / 2
+    // elements after the short run began: the next run then loses fewer than
+    // longRun / 2 elements, as after a jump, and the look moves on by at least
     // longRun / 2 elements per short run, so it reads each element a bounded
     // number of times even if `compare` is not consistent. A shorter one is
     // jumped as any short run is, and its group can go to the stretch with the
-    // elements jumped. A kept descending run keeps its group, and the run
-    // after it starts after it.
+    // elements jumped. A kept descending run keeps its group, and the run after
+    // it starts after it.
+    //
+    // The case: an ascending run can end with a group of equal elements that
+    // also begins a descending run after it. The look does not go back for
+    // that group: it stays with the short run before, fewer than longRun
+    // elements, so the descending run is kept if it has longRun elements
+    // after the group, as one of at least 2 * longRun always does. Going back
+    // there too costs a comparison after every short ascending run, up to
+    // +0.8% on runs just too short to keep, for an input that is rare.
     //
     // The look stops when fewer than longRun elements are left, since no run
     // there can be kept. longRun <= size, so size - longRun does not wrap.

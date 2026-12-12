@@ -422,6 +422,60 @@ suite(
     );
 
     test(
+      "a run that begins with the equal elements ending an ascending run is kept",
+      func() {
+        // [0], 30 keys of 100, 99 down to 82, 15 keys of 200: the ascending
+        // run [0, 100, ..., 100] is too short to keep, and its 100s also
+        // start the descending run of 48 down to 82. The look starts again
+        // at the 17th element, longRun / 2 after the short run began, so the
+        // run keeps 33 elements and is kept: one stretch of 16, the run and
+        // the 15 keys of 200, 188 comparisons. If the 100s stayed with the
+        // ascending run, the run would have 18 elements and the array would
+        // be sorted whole, 269 comparisons. The bound, 4 * n, is between.
+        let n = 64;
+        let keys = Array.tabulate(n, func i = if (i == 0) 0 else if (i <= 30) 100 else if (i <= 48) (130 - i : Nat) else 200);
+        let bound = 4 * n;
+        for ((name, result) in [("VarArray.sortInPlace", inPlace(keys)), ("Array.sort", array(keys))].values()) {
+          if (result > bound) Runtime.trap(name # ": " # result.toText() # " comparisons, more than " # bound.toText())
+        }
+      }
+    );
+
+    test(
+      "an inconsistent compare does not make the look for runs read elements again and again",
+      func() {
+        // A compare that answers, in a cycle, #less, 509 times #equal,
+        // #greater and 509 times #equal: every run it reports is descending
+        // with ties, 511 elements long, and the answers that follow say its
+        // last 510 elements are equal. The look backs up over that group, but
+        // not before longRun / 2 (256 at 4,096 elements) after the run
+        // began, so it moves on by at least 256 elements per run: a few
+        // thousand comparisons for the look, and n * log2(n) for the merge
+        // sort of what it leaves. Backing up to just after the run's start
+        // would move on by one element per run, about 3.6 million
+        // comparisons.
+        let n = 4_096;
+        var answers = 0;
+        func cyclic(_ : E, _ : E) : Order.Order {
+          calls += 1;
+          let k = answers % 1_020;
+          answers += 1;
+          if (k == 0) #less else if (k == 510) #greater else #equal
+        };
+        let bound = 4 * n * log2(n);
+        let keys = Array.tabulate(n, func i = i);
+        let a = withIds(keys).toVarArray<E>();
+        calls := 0;
+        a.sortInPlace(cyclic);
+        if (calls > bound) Runtime.trap("VarArray.sortInPlace: " # calls.toText() # " comparisons, more than " # bound.toText());
+        answers := 0;
+        calls := 0;
+        ignore withIds(keys).sort(cyclic);
+        if (calls > bound) Runtime.trap("Array.sort: " # calls.toText() # " comparisons, more than " # bound.toText())
+      }
+    );
+
+    test(
       "long runs are kept: the comparisons stay within the scan, the sort of the rest and the merges",
       func() {
         // With k elements outside the kept runs and p pieces in all, the

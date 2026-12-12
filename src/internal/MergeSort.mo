@@ -730,12 +730,18 @@ module {
     // or longRun / 2 elements after it began if that is further. A run is kept
     // from that point on, so a run the look jumps into loses its first elements
     // to the stretch before it: fewer than longRun / 2, which keeps every run
-    // of at least 1.5 * longRun. A descending run with ties ends with a group
-    // of equal elements that can also begin the next run. After a short one
-    // of more than longRun / 2 elements, the look starts at that group, so
-    // the next run keeps it. A shorter one is jumped as any short run is, and
-    // its group can go to the stretch with the elements jumped. A kept
-    // descending run keeps its group, and the run after it starts after it.
+    // of at least 1.5 * longRun. A run can end with a group of equal elements
+    // that also begins the next run, in the other direction: every descending
+    // run with ties, and an ascending run whose last elements are equal.
+    // After a short one of more than longRun / 2 elements, the look starts at
+    // that group, so the next run keeps it, but never before longRun / 2
+    // elements after the short run began: the next run then loses fewer than
+    // longRun / 2 elements, as after a jump, and the look moves on by at least
+    // longRun / 2 elements per short run, so it reads each element a bounded
+    // number of times even if `compare` is not consistent. A shorter one is
+    // jumped as any short run is, and its group can go to the stretch with the
+    // elements jumped. A kept run keeps its group, and the run after it starts
+    // after it.
     //
     // The look stops when fewer than longRun elements are left, since no run
     // there can be kept. longRun <= size, so size - longRun does not wrap.
@@ -765,23 +771,31 @@ module {
           start +%= len;
 
           switch direction {
-            case (#nonIncreasingTies) {
+            case (#decreasing) {};
+            case _ {
               // The group of equal elements that ends the run can also start
               // the next one, which would otherwise lose it all: look from
-              // where the group starts. A descending run with ties has a
-              // larger element before its last group, so the group starts
-              // after runStart.
+              // where the group starts, but not before `limit`. len >
+              // longRun / 2, so the last element is at `limit` or after it.
+              let limit : Nat32 = runStart +% longRun / 2;
               let last = array[nat(start -% 1)];
-              start -%= 1;
+              var groupStart : Nat32 = start -% 1;
 
-              label group while (start > runStart +% 1) {
-                switch (compare(array[nat(start -% 1)], last)) {
-                  case (#equal) start -%= 1;
+              label group while (groupStart > limit) {
+                switch (compare(array[nat(groupStart -% 1)], last)) {
+                  case (#equal) groupStart -%= 1;
                   case _ break group;
                 };
               };
+
+              switch direction {
+                // The next run is ascending and begins with the last element.
+                case (#nonIncreasingTies) start := groupStart;
+                // The next run is descending and begins after the last
+                // element: it takes the group only if the group has a tie.
+                case _ if (groupStart < start -% 1) start := groupStart;
+              };
             };
-            case _ {};
           };
         } else if (len > 0) start +%= longRun / 2;
 

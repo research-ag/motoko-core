@@ -1,13 +1,9 @@
 // @testmode wasi
 
 // Sorting and the functions that rely on sorted input, across Array,
-// VarArray, Iter and List.
-//
-// Elements are (key, id) pairs, where id is the position in the input, and
-// the comparisons look at the key only. So a result is exactly the stable
-// sort of its input iff it is sorted by key, the ids of equal keys are
-// ascending, and it holds every input element once. checkStableSort checks
-// that without sorting anything itself.
+// VarArray, Iter and List. Sort.sizes.test.mo checks stability at every size
+// up to 300 and at large sizes, Sort.runs.test.mo around the lengths of runs;
+// the checks they share are in shared/SortChecks.mo.
 //
 // Runs, kept runs, stretches, pieces, ties, leaves and the scan (the look
 // for runs) are the terms of the glossary at the top of
@@ -21,168 +17,12 @@ import Array "../src/Array";
 import Iter "../src/Iter";
 import List "../src/List";
 import Nat "../src/Nat";
-import Nat64 "../src/Nat64";
 import Order "../src/Order";
 import Runtime "../src/Runtime";
 import VarArray "../src/VarArray";
 import InsertionSort "../src/internal/InsertionSort";
-import MergeSort "../src/internal/MergeSort";
-import PRNG "../src/internal/PRNG";
 import { test; suite } "mo:test";
-
-type E = (Nat, Nat);
-
-/// Random numbers from the library's SFC64 generator, seeded, so that
-/// failures reproduce. src/Random.mo cannot be used here: it has async
-/// functions, which a wasi test cannot compile.
-class Random(seed : Nat64) {
-  let generator = PRNG.sfc64a();
-  generator.init(seed);
-  public func below(bound : Nat) : Nat = (generator.next() % bound.toNat64()).toNat()
-};
-
-func byKey(a : E, b : E) : Order.Order = Nat.compare(a.0, b.0);
-
-/// byKey that counts its calls in `calls`.
-var calls = 0;
-func counted(a : E, b : E) : Order.Order {
-  calls += 1;
-  Nat.compare(a.0, b.0)
-};
-
-func show(xs : [E]) : Text = debug_show xs;
-
-/// `keys` with ids: [(keys[0], 0), (keys[1], 1), ...]
-func withIds(keys : [Nat]) : [E] = Array.tabulate(keys.size(), func i = (keys[i], i));
-
-/// Traps unless `output` is the stable sort of `input` by key.
-func checkStableSort(context : Text, input : [E], output : [E]) {
-  func fail(why : Text) {
-    Runtime.trap(context # ": " # why # "\n  input  " # show(input) # "\n  output " # show(output))
-  };
-  checkPermutation(context, input, output);
-  var i = 1;
-  while (i < output.size()) {
-    let (k0, id0) = output[i - 1];
-    let (k1, id1) = output[i];
-    if (k0 > k1) fail("not sorted at " # i.toText());
-    if (k0 == k1 and id0 > id1) fail("not stable at " # i.toText());
-    i += 1
-  }
-};
-
-/// Traps unless `output` holds every element of `input` exactly once.
-func checkPermutation(context : Text, input : [E], output : [E]) {
-  func fail(why : Text) {
-    Runtime.trap(context # ": " # why # "\n  input  " # show(input) # "\n  output " # show(output))
-  };
-  if (output.size() != input.size()) fail("size " # output.size().toText() # " instead of " # input.size().toText());
-  let seen = VarArray.repeat(false, input.size());
-  for ((key, id) in output.values()) {
-    if (id >= input.size() or input[id].0 != key) fail("element " # debug_show (key, id) # " is not in the input");
-    if (seen[id]) fail("element " # debug_show (key, id) # " appears twice");
-    seen[id] := true
-  }
-};
-
-/// Every entry point that sorts: each must return the stable sort, and
-/// the copying ones must leave their input unchanged. All but Array.sort
-/// run VarArray.sortInPlace's sort on the same elements, so they must also
-/// make the same number of comparisons: Iter.sort sorts a prefix of a
-/// larger array, and that must not change what the sort does.
-func checkAllSorts(context : Text, keys : [Nat]) {
-  let input = withIds(keys);
-
-  let inPlace = input.toVarArray<E>();
-  calls := 0;
-  inPlace.sortInPlace(counted);
-  let expectedCalls = calls;
-  checkStableSort(context # ", VarArray.sortInPlace", input, inPlace.toArray());
-  func checkCalls(name : Text) {
-    if (calls != expectedCalls) {
-      Runtime.trap(context # ", " # name # " made " # calls.toText() # " comparisons, VarArray.sortInPlace " # expectedCalls.toText())
-    }
-  };
-
-  // MergeSort.sortInPlace sorts a prefix, as Iter.sort uses it, and must not
-  // touch the rest: comparing an element after it traps, and the check
-  // below catches any write there
-  let n = input.size();
-  let sentinel : E = (0, n);
-  let prefix = VarArray.tabulate<E>(n + 3, func i = if (i < n) input[i] else sentinel);
-  func guarded(a : E, b : E) : Order.Order {
-    if (a.1 >= n or b.1 >= n) Runtime.trap(context # ", MergeSort.sortInPlace compared an element past the prefix");
-    counted(a, b)
-  };
-  calls := 0;
-  MergeSort.sortInPlace(prefix, n.toNat32(), guarded);
-  checkCalls("MergeSort.sortInPlace of a prefix");
-  checkStableSort(context # ", MergeSort.sortInPlace of a prefix", input, Array.tabulate(n, func i = prefix[i]));
-  if (prefix[n] != sentinel or prefix[n + 1] != sentinel or prefix[n + 2] != sentinel) {
-    Runtime.trap(context # ", MergeSort.sortInPlace wrote past the prefix")
-  };
-
-  let source = input.toVarArray<E>();
-  calls := 0;
-  let sorted = source.sort(counted);
-  checkCalls("VarArray.sort");
-  checkStableSort(context # ", VarArray.sort", input, sorted.toArray());
-  if (source.toArray() != input) Runtime.trap(context # ", VarArray.sort changed its input");
-
-  checkStableSort(context # ", Array.sort", input, input.sort(byKey));
-  calls := 0;
-  let fromIter = input.values().sort(counted).toArray();
-  checkCalls("Iter.sort");
-  checkStableSort(context # ", Iter.sort", input, fromIter);
-
-  let list = List.fromArray<E>(input);
-  calls := 0;
-  let sortedList = list.sort(counted);
-  checkCalls("List.sort");
-  checkStableSort(context # ", List.sort", input, sortedList.toArray());
-  if (list.toArray() != input) Runtime.trap(context # ", List.sort changed its input");
-  calls := 0;
-  list.sortInPlace(counted);
-  checkCalls("List.sortInPlace");
-  checkStableSort(context # ", List.sortInPlace", input, list.toArray())
-};
-
-/// Calls `f` with every array of `length` keys below `base`.
-func forEachWord(length : Nat, base : Nat, f : [Nat] -> ()) {
-  let word = VarArray.repeat<Nat>(0, length);
-  label l loop {
-    f(word.toArray());
-    var i = 0;
-    while (i < length and word[i] + 1 == base) {
-      word[i] := 0;
-      i += 1
-    };
-    if (i == length) break l;
-    word[i] += 1
-  }
-};
-
-/// Calls `f` with every permutation of 0, ..., n - 1 (Heap's algorithm).
-func forEachPermutation(n : Nat, f : [Nat] -> ()) {
-  let a = VarArray.tabulate<Nat>(n, func i = i);
-  let c = VarArray.repeat<Nat>(0, n);
-  f(a.toArray());
-  var i = 1;
-  while (i < n) {
-    if (c[i] < i) {
-      let j = if (i % 2 == 0) 0 else c[i];
-      let t = a[j];
-      a[j] := a[i];
-      a[i] := t;
-      f(a.toArray());
-      c[i] += 1;
-      i := 1
-    } else {
-      c[i] := 0;
-      i += 1
-    }
-  }
-};
+import { type E; Random; byKey; withIds; log2; runThreshold; Counter; checkStableSort; checkPermutation; checkAllSorts; forEachWord; forEachPermutation } "shared/SortChecks";
 
 /// Sorts `keys` with the unrolled insertion sorts directly: in place in the
 /// middle of an array, and moved from the middle of one array into the
@@ -247,65 +87,6 @@ suite(
       func() {
         for (n in Nat.range(0, 11)) forEachWord(n, 3, func keys = checkAllSorts("keys", keys))
       }
-    );
-    test(
-      "every size up to 300 and around powers of two, in several shapes",
-      func() {
-        let random = Random(7);
-        let sizes = Array.tabulate(301, func i = i).concat([511, 512, 513, 1_023, 1_024, 1_025, 4_095, 4_096, 4_097]);
-        for (n in sizes.values()) {
-          let context = "size " # n.toText();
-          checkAllSorts(context # " ascending", Array.tabulate(n, func i = i));
-          checkAllSorts(context # " descending", Array.tabulate(n, func i = (n - i : Nat)));
-          checkAllSorts(context # " all equal", Array.repeat(5, n));
-          checkAllSorts(context # " sawtooth", Array.tabulate(n, func i = i % 7));
-          checkAllSorts(context # " two keys", Array.tabulate(n, func _ = random.below(2)));
-          checkAllSorts(context # " ten keys", Array.tabulate(n, func _ = random.below(10)));
-          checkAllSorts(context # " random", Array.tabulate(n, func _ = random.below(n + 1)));
-          // a sorted array with duplicates after some additions, and a
-          // descending start that turns
-          for (added in [1, 3, 9, n / 4, n / 2, n / 2 + 1].values()) {
-            if (added <= n) {
-              checkAllSorts(context # " sorted + " # added.toText() # " added", Array.tabulate(n, func i = if (i + added < n) i / 3 else random.below(n / 3 + 1)))
-            }
-          };
-          checkAllSorts(context # " descending, then ascending", Array.tabulate(n, func i = if (i < n / 2) (n - i : Nat) else i));
-          // descending with equal neighbours, which a kept run must keep in
-          // their order: ties in pairs, in threes, in groups of random
-          // length, after equal keys at the start, and ascending after equal
-          // keys at the start
-          checkAllSorts(context # " descending with ties in pairs", Array.tabulate(n, func i = (n - i : Nat) / 2));
-          checkAllSorts(context # " descending with ties in threes", Array.tabulate(n, func i = (n - i : Nat) / 3));
-          let groups = Array.tabulate(n, func _ = random.below(4));
-          var key = 4 * n;
-          checkAllSorts(context # " descending with random ties", Array.tabulate(n, func i { if (groups[i] == 0) key -= 1; key }));
-          checkAllSorts(context # " equal, then descending", Array.tabulate(n, func i = if (i < n / 3) n else (n - i : Nat)));
-          checkAllSorts(context # " equal, then ascending", Array.tabulate(n, func i = if (i < n / 3) 0 else i));
-          // runs anywhere: sorted blocks of 2, 3 and 7 with keys that tie
-          // across blocks, ascending and strictly descending runs of 40 and
-          // 100, and a sorted array with a few random keys in the middle
-          for (blocks in [2, 3, 7].values()) {
-            checkAllSorts(context # " " # blocks.toText() # " sorted blocks", Array.tabulate(n, func i = (i % (n / blocks + 1)) / 2))
-          };
-          for (run in [40, 100].values()) {
-            checkAllSorts(context # " ascending runs of " # run.toText(), Array.tabulate(n, func i = (i % run) / 2));
-            checkAllSorts(context # " descending runs of " # run.toText(), Array.tabulate(n, func i = (run - i % run : Nat) + (i / run) % 3));
-            checkAllSorts(context # " descending runs with ties of " # run.toText(), Array.tabulate(n, func i = (run - i % run : Nat) / 2 + (i / run) % 3))
-          };
-          checkAllSorts(context # " sorted with keys inserted in the middle", Array.tabulate(n, func i = if (i % 97 == 50) random.below(n + 1) else i));
-          // a sorted or strictly descending prefix around the length from
-          // which sortInPlace keeps it (more than 8 and at least n / 8),
-          // then random keys that tie with the prefix
-          if (n >= 16) for (p in [9, n / 16, (n / 8 - 1 : Nat), n / 8, n / 8 + 1, n / 4, n / 3, (n / 2 - 1 : Nat)].values()) {
-            if (p < n) {
-              checkAllSorts(context # " ascending prefix of " # p.toText(), Array.tabulate(n, func i = if (i < p) i / 3 else random.below(p / 3 + 1)));
-              checkAllSorts(context # " descending prefix of " # p.toText(), Array.tabulate(n, func i = if (i < p) (p - i : Nat) else random.below(p + 2)));
-              checkAllSorts(context # " descending prefix with ties of " # p.toText(), Array.tabulate(n, func i = if (i < p) (p - i : Nat) / 2 else random.below(p / 2 + 2)))
-            }
-          };
-          checkAllSorts(context # " descending, then one larger", Array.tabulate(n, func i = if (i + 1 < n) (n - i : Nat) else n + 1))
-        }
-      }
     )
   }
 );
@@ -318,9 +99,9 @@ suite(
   "comparisons",
   func() {
     func count(sort : ((E, E) -> Order.Order) -> ()) : Nat {
-      calls := 0;
-      sort(counted);
-      calls
+      let counter = Counter();
+      sort(counter.compare);
+      counter.calls
     };
     func inPlace(keys : [Nat]) : Nat {
       let a = withIds(keys).toVarArray<E>();
@@ -329,12 +110,6 @@ suite(
     func array(keys : [Nat]) : Nat {
       let a = withIds(keys);
       count(func c = ignore a.sort(c))
-    };
-    func log2(n : Nat) : Nat {
-      // the smallest l with 2 ** l >= n
-      var l = 0;
-      while (2 ** l < n) l += 1;
-      l
     };
 
     test(
@@ -468,6 +243,7 @@ suite(
         // comparisons.
         let n = 4_096;
         var answers = 0;
+        var calls = 0;
         func cyclic(_ : E, _ : E) : Order.Order {
           calls += 1;
           let k = answers % 1_020;
@@ -485,152 +261,7 @@ suite(
         ignore withIds(keys).sort(cyclic);
         if (calls > bound) Runtime.trap("Array.sort: " # calls.toText() # " comparisons, more than " # bound.toText())
       }
-    );
-
-    test(
-      "a compare that is not a total order costs at most 2 * n * log2(n) comparisons",
-      func() {
-        // Random and constant answers, cycles of answers aimed at the look
-        // for runs, a compare that depends only on the elements but is not
-        // transitive, and the usual mistakes in comparing keys. The order of
-        // the result is unspecified then, but every sort must return each
-        // element once, within O(n log n) comparisons: the look reads each
-        // element a bounded number of times, and the merge sort and the
-        // merges cost the same whatever the answers. The cases here stay
-        // below 1.1 * n * log2(n). VarArray.sort and the List sorts run
-        // VarArray.sortInPlace's sort; Iter.sort sorts a prefix of a larger
-        // array.
-        type Compare = (E, E) -> Order.Order;
-
-        // The same as longRunFor in src/internal/MergeSort.mo, to aim the
-        // cycles and blocks at the runs the look keeps or jumps.
-        func longRunFor(n : Nat) : Nat {
-          var bits = 0;
-          while (2 ** bits <= n) bits += 1;
-          if (n < 36) 9 else if (n < 64) n / 4 else if (n < 256) 32 else if (n < 8_192) n / 8 else n / bits
-        };
-
-        let random = Random(17);
-        func answers(less : Nat, equal : Nat, greater : Nat) : Compare = func(_, _) {
-          let r = random.below(less + equal + greater);
-          if (r < less) #less else if (r < less + equal) #equal else #greater
-        };
-        // `first`, m times #equal, the other of #less and #greater, m times
-        // #equal, and again.
-        func cyclic(m : Nat, first : Order.Order) : Compare {
-          var k = 0;
-          func(_, _) {
-            let answer = if (k == 0) first else if (k == m + 1) (if (first == #less) #greater else #less) else #equal;
-            k := (k + 1) % (2 * m + 2);
-            answer
-          }
-        };
-        // By position, the id: neighbours form blocks of b elements, each
-        // strictly descending with a tie at its end, and the blocks ascend.
-        // Any two elements that are not neighbours are equal.
-        func blocks(b : Nat) : Compare = func(x, y) {
-          if (x.1 == y.1 + 1) {
-            let j = x.1 % b;
-            if (j == 0) #greater else if (j + 1 == b) #equal else #less
-          } else if (y.1 == x.1 + 1) {
-            let j = y.1 % b;
-            if (j == 0) #less else if (j + 1 == b) #equal else #greater
-          } else #equal
-        };
-
-        // (name, compare for n elements with this longRun, whether it looks at keys)
-        let cases : [(Text, (Nat, Nat) -> Compare, Bool)] = [
-          ("random answers", func(_, _) = answers(1, 1, 1), false),
-          ("random, mostly #equal", func(_, _) = answers(1, 8, 1), false),
-          ("random, mostly #less", func(_, _) = answers(8, 1, 1), false),
-          ("random, mostly #greater", func(_, _) = answers(1, 1, 8), false),
-          ("always #less", func(_, _) = func(_, _) = #less, false),
-          ("always #equal", func(_, _) = func(_, _) = #equal, false),
-          ("always #greater", func(_, _) = func(_, _) = #greater, false),
-          ("cyclic, m = longRun - 3", func(_, r) = cyclic(r - 3 : Nat, #less), false),
-          ("cyclic, m = 3 * longRun / 4", func(_, r) = cyclic(3 * r / 4, #less), false),
-          ("cyclic, m = longRun / 2", func(_, r) = cyclic(r / 2, #less), false),
-          ("cyclic, m = 7", func(_, _) = cyclic(7, #less), false),
-          ("cyclic from #greater, m = longRun - 3", func(_, r) = cyclic(r - 3 : Nat, #greater), false),
-          ("blocks of longRun - 1", func(_, r) = blocks(r - 1 : Nat), false),
-          ("blocks of 3 * longRun / 4", func(_, r) = blocks(3 * r / 4), false),
-          ("blocks of longRun / 2 + 1", func(_, r) = blocks(r / 2 + 1), false),
-          ("never #equal: #less if <=", func(_, _) = func(a, b) = if (a.0 <= b.0) #less else #greater, true),
-          ("equal if within 2", func(_, _) = func(a, b) = if (a.0 + 2 >= b.0 and b.0 + 2 >= a.0) #equal else Nat.compare(a.0, b.0), true),
-          ("key 0 equal to every key", func(_, _) = func(a, b) = if (a.0 == 0 or b.0 == 0) #equal else Nat.compare(a.0, b.0), true),
-          ("key 0 greater than every key, both ways", func(_, _) = func(a, b) = if (a.0 == 0 or b.0 == 0) #greater else Nat.compare(a.0, b.0), true),
-          (
-            "rock-paper-scissors on key % 3",
-            func(_, _) = func(a, b) {
-              let (x, y) = (a.0 % 3, b.0 % 3);
-              if (x == y) Nat.compare(a.0, b.0) else if ((x + 1) % 3 == y) #less else #greater
-            },
-            true
-          )
-        ];
-        let sorts : [(Text, ([E], Compare) -> [E])] = [
-          ("VarArray.sortInPlace", func(input, compare) { let a = input.toVarArray<E>(); a.sortInPlace(compare); a.toArray() }),
-          ("Array.sort", func(input, compare) = input.sort(compare)),
-          ("Iter.sort", func(input, compare) = input.values().sort(compare).toArray())
-        ];
-
-        for (n in [17, 40, 63, 64, 65, 100, 255, 256, 1_000, 4_096, 10_000].values()) {
-          let longRun = longRunFor(n);
-          let bound = 2 * n * log2(n);
-          let shapes : [(Text, [Nat])] = [
-            ("random", Array.tabulate(n, func _ = random.below(n))),
-            ("sorted", Array.tabulate(n, func i = i)),
-            ("descending", Array.tabulate(n, func i = (n - i : Nat))),
-            ("few keys", Array.tabulate(n, func _ = random.below(n / 8 + 2))),
-            ("sorted, a tenth changed", Array.tabulate(n, func i = if (random.below(10) == 0) random.below(n) else i))
-          ];
-          for ((name, make, keyed) in cases.values()) {
-            for ((shape, keys) in (if (keyed) shapes else [shapes[1]]).values()) {
-              let input = withIds(keys);
-              for ((sortName, sort) in sorts.values()) {
-                let context = sortName # ", " # name # ", " # shape # ", size " # n.toText();
-                let compare = make(n, longRun);
-                var count = 0;
-                func limited(a : E, b : E) : Order.Order {
-                  count += 1;
-                  if (count > bound) Runtime.trap(context # ": more than " # bound.toText() # " comparisons");
-                  compare(a, b)
-                };
-                checkPermutation(context, input, sort(input, limited))
-              }
-            }
-          }
-        }
-      }
     )
-  }
-);
-
-test(
-  "every sort is the stable sort from 8,192 elements on",
-  func() {
-    // From 8,192 elements on longRun is n / log2(n), log2(n) being the
-    // number of bits of n, and there can be more than 17 pieces. Blocks of
-    // n / 12 are kept there but not below; blocks of longRun - 1, longRun
-    // and 1.5 * longRun are on both sides of the threshold; descending
-    // blocks with ties are straightened; and a sorted array with a random
-    // middle tenth has stretches between kept runs.
-    let random = Random(17);
-    for (n in [8_191, 8_192, 10_000, 40_000].values()) {
-      var bits = 0;
-      var m = n;
-      while (m > 0) {
-        bits += 1;
-        m /= 2
-      };
-      let longRun = if (n < 8_192) n / 8 else n / bits;
-      let context = "size " # n.toText();
-      for (block in [n / 12, (longRun - 1 : Nat), longRun, longRun + longRun / 2].values()) {
-        checkAllSorts(context # " sorted blocks of " # block.toText(), Array.tabulate(n, func i = (i % block) / 2));
-        checkAllSorts(context # " descending blocks with ties of " # block.toText(), Array.tabulate(n, func i = (block - i % block : Nat) / 2))
-      };
-      checkAllSorts(context # " sorted, random middle tenth", Array.tabulate(n, func i = if (i >= n * 45 / 100 and i < n * 55 / 100) random.below(n) else i))
-    }
   }
 );
 
@@ -660,13 +291,13 @@ test(
 );
 
 test(
-  "a compare that turns inconsistent in the scan or later still returns a permutation",
+  "a compare that turns inconsistent partway still returns a permutation",
   func() {
-    // Each input has a long run, so the scan keeps it: the first three
-    // quarters ascending, or strictly descending, or a run over the middle
-    // half between two scrambled quarters. After `honest` calls the compare
-    // answers at random, in the scan, the sort of the stretches or the
-    // merges, depending on `honest`.
+    // Each input is largely in order: the first three quarters ascending,
+    // or strictly descending, or a sorted middle half between two
+    // scrambled quarters. After `honest` calls the compare answers at
+    // random, so the sort meets the inconsistency at a point that depends
+    // on `honest`.
     let random = Random(13);
     var honest = 0;
     func late(a : E, b : E) : Order.Order {
@@ -709,6 +340,111 @@ test(
           let list = List.fromArray<E>(source);
           list.sortInPlace(late);
           checkPermutation("List.sortInPlace" # context, source, list.toArray())
+        }
+      }
+    }
+  }
+);
+
+test(
+  "a compare that is not a total order costs at most 2 * n * log2(n) comparisons",
+  func() {
+    // Random and constant answers, cycles of answers and blocks of lengths
+    // around runThreshold(n), a compare that depends only on the elements
+    // but is not transitive, and the usual mistakes in comparing keys. The
+    // order of the result is unspecified then, but every sort must return
+    // each element once, within O(n log n) comparisons. VarArray.sort and
+    // the List sorts run VarArray.sortInPlace's sort.
+    type Compare = (E, E) -> Order.Order;
+
+    let random = Random(17);
+    func answers(less : Nat, equal : Nat, greater : Nat) : Compare = func(_, _) {
+      let r = random.below(less + equal + greater);
+      if (r < less) #less else if (r < less + equal) #equal else #greater
+    };
+    // `first`, m times #equal, the other of #less and #greater, m times
+    // #equal, and again.
+    func cyclic(m : Nat, first : Order.Order) : Compare {
+      var k = 0;
+      func(_, _) {
+        let answer = if (k == 0) first else if (k == m + 1) (if (first == #less) #greater else #less) else #equal;
+        k := (k + 1) % (2 * m + 2);
+        answer
+      }
+    };
+    // By position, the id: neighbours form blocks of b elements, each
+    // strictly descending with a tie at its end, and the blocks ascend.
+    // Any two elements that are not neighbours are equal.
+    func blocks(b : Nat) : Compare = func(x, y) {
+      if (x.1 == y.1 + 1) {
+        let j = x.1 % b;
+        if (j == 0) #greater else if (j + 1 == b) #equal else #less
+      } else if (y.1 == x.1 + 1) {
+        let j = y.1 % b;
+        if (j == 0) #less else if (j + 1 == b) #equal else #greater
+      } else #equal
+    };
+
+    // (name, compare for n elements and runThreshold(n), whether it looks at keys)
+    let cases : [(Text, (Nat, Nat) -> Compare, Bool)] = [
+      ("random answers", func(_, _) = answers(1, 1, 1), false),
+      ("random, mostly #equal", func(_, _) = answers(1, 8, 1), false),
+      ("random, mostly #less", func(_, _) = answers(8, 1, 1), false),
+      ("random, mostly #greater", func(_, _) = answers(1, 1, 8), false),
+      ("always #less", func(_, _) = func(_, _) = #less, false),
+      ("always #equal", func(_, _) = func(_, _) = #equal, false),
+      ("always #greater", func(_, _) = func(_, _) = #greater, false),
+      ("cyclic, m = threshold - 3", func(_, r) = cyclic(r - 3 : Nat, #less), false),
+      ("cyclic, m = 3 * threshold / 4", func(_, r) = cyclic(3 * r / 4, #less), false),
+      ("cyclic, m = threshold / 2", func(_, r) = cyclic(r / 2, #less), false),
+      ("cyclic, m = 7", func(_, _) = cyclic(7, #less), false),
+      ("cyclic from #greater, m = threshold - 3", func(_, r) = cyclic(r - 3 : Nat, #greater), false),
+      ("blocks of threshold - 1", func(_, r) = blocks(r - 1 : Nat), false),
+      ("blocks of 3 * threshold / 4", func(_, r) = blocks(3 * r / 4), false),
+      ("blocks of threshold / 2 + 1", func(_, r) = blocks(r / 2 + 1), false),
+      ("never #equal: #less if <=", func(_, _) = func(a, b) = if (a.0 <= b.0) #less else #greater, true),
+      ("equal if within 2", func(_, _) = func(a, b) = if (a.0 + 2 >= b.0 and b.0 + 2 >= a.0) #equal else Nat.compare(a.0, b.0), true),
+      ("key 0 equal to every key", func(_, _) = func(a, b) = if (a.0 == 0 or b.0 == 0) #equal else Nat.compare(a.0, b.0), true),
+      ("key 0 greater than every key, both ways", func(_, _) = func(a, b) = if (a.0 == 0 or b.0 == 0) #greater else Nat.compare(a.0, b.0), true),
+      (
+        "rock-paper-scissors on key % 3",
+        func(_, _) = func(a, b) {
+          let (x, y) = (a.0 % 3, b.0 % 3);
+          if (x == y) Nat.compare(a.0, b.0) else if ((x + 1) % 3 == y) #less else #greater
+        },
+        true
+      )
+    ];
+    let sorts : [(Text, ([E], Compare) -> [E])] = [
+      ("VarArray.sortInPlace", func(input, compare) { let a = input.toVarArray<E>(); a.sortInPlace(compare); a.toArray() }),
+      ("Array.sort", func(input, compare) = input.sort(compare)),
+      ("Iter.sort", func(input, compare) = input.values().sort(compare).toArray())
+    ];
+
+    for (n in [17, 40, 63, 64, 65, 100, 255, 256, 1_000, 4_096, 10_000].values()) {
+      let threshold = runThreshold(n);
+      let bound = 2 * n * log2(n);
+      let shapes : [(Text, [Nat])] = [
+        ("random", Array.tabulate(n, func _ = random.below(n))),
+        ("sorted", Array.tabulate(n, func i = i)),
+        ("descending", Array.tabulate(n, func i = (n - i : Nat))),
+        ("few keys", Array.tabulate(n, func _ = random.below(n / 8 + 2))),
+        ("sorted, a tenth changed", Array.tabulate(n, func i = if (random.below(10) == 0) random.below(n) else i))
+      ];
+      for ((name, make, keyed) in cases.values()) {
+        for ((shape, keys) in (if (keyed) shapes else [shapes[1]]).values()) {
+          let input = withIds(keys);
+          for ((sortName, sort) in sorts.values()) {
+            let context = sortName # ", " # name # ", " # shape # ", size " # n.toText();
+            let compare = make(n, threshold);
+            var count = 0;
+            func limited(a : E, b : E) : Order.Order {
+              count += 1;
+              if (count > bound) Runtime.trap(context # ": more than " # bound.toText() # " comparisons");
+              compare(a, b)
+            };
+            checkPermutation(context, input, sort(input, limited))
+          }
         }
       }
     }

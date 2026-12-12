@@ -451,6 +451,157 @@ suite(
           }
         }
       }
+    );
+
+    test(
+      "an inconsistent compare does not make the look for runs read elements again and again",
+      func() {
+        // A compare that answers, in a cycle, #less, 509 times #equal,
+        // #greater and 509 times #equal: every run it reports is descending
+        // with ties, 511 elements long, and the answers that follow say its
+        // last 510 elements are equal. The look backs up over that group, but
+        // not before longRun / 2 (256 at 4,096 elements) after the run
+        // began, so it moves on by at least 256 elements per run: a few
+        // thousand comparisons for the look, and n * log2(n) for the merge
+        // sort of what it leaves. Backing up to just after the run's start
+        // would move on by one element per run, about 3.6 million
+        // comparisons.
+        let n = 4_096;
+        var answers = 0;
+        func cyclic(_ : E, _ : E) : Order.Order {
+          calls += 1;
+          let k = answers % 1_020;
+          answers += 1;
+          if (k == 0) #less else if (k == 510) #greater else #equal
+        };
+        let bound = 4 * n * log2(n);
+        let keys = Array.tabulate(n, func i = i);
+        let a = withIds(keys).toVarArray<E>();
+        calls := 0;
+        a.sortInPlace(cyclic);
+        if (calls > bound) Runtime.trap("VarArray.sortInPlace: " # calls.toText() # " comparisons, more than " # bound.toText());
+        answers := 0;
+        calls := 0;
+        ignore withIds(keys).sort(cyclic);
+        if (calls > bound) Runtime.trap("Array.sort: " # calls.toText() # " comparisons, more than " # bound.toText())
+      }
+    );
+
+    test(
+      "a compare that is not a total order costs at most 2 * n * log2(n) comparisons",
+      func() {
+        // Random and constant answers, cycles of answers aimed at the look
+        // for runs, a compare that depends only on the elements but is not
+        // transitive, and the usual mistakes in comparing keys. The order of
+        // the result is unspecified then, but every sort must return each
+        // element once, within O(n log n) comparisons: the look reads each
+        // element a bounded number of times, and the merge sort and the
+        // merges cost the same whatever the answers. The cases here stay
+        // below 1.1 * n * log2(n). VarArray.sort and the List sorts run
+        // VarArray.sortInPlace's sort; Iter.sort sorts a prefix of a larger
+        // array.
+        type Compare = (E, E) -> Order.Order;
+
+        // The same as longRunFor in src/internal/MergeSort.mo, to aim the
+        // cycles and blocks at the runs the look keeps or jumps.
+        func longRunFor(n : Nat) : Nat {
+          var bits = 0;
+          while (2 ** bits <= n) bits += 1;
+          if (n < 36) 9 else if (n < 64) n / 4 else if (n < 256) 32 else if (n < 8_192) n / 8 else n / bits
+        };
+
+        let random = Random(17);
+        func answers(less : Nat, equal : Nat, greater : Nat) : Compare = func(_, _) {
+          let r = random.below(less + equal + greater);
+          if (r < less) #less else if (r < less + equal) #equal else #greater
+        };
+        // `first`, m times #equal, the other of #less and #greater, m times
+        // #equal, and again.
+        func cyclic(m : Nat, first : Order.Order) : Compare {
+          var k = 0;
+          func(_, _) {
+            let answer = if (k == 0) first else if (k == m + 1) (if (first == #less) #greater else #less) else #equal;
+            k := (k + 1) % (2 * m + 2);
+            answer
+          }
+        };
+        // By position, the id: neighbours form blocks of b elements, each
+        // strictly descending with a tie at its end, and the blocks ascend.
+        // Any two elements that are not neighbours are equal.
+        func blocks(b : Nat) : Compare = func(x, y) {
+          if (x.1 == y.1 + 1) {
+            let j = x.1 % b;
+            if (j == 0) #greater else if (j + 1 == b) #equal else #less
+          } else if (y.1 == x.1 + 1) {
+            let j = y.1 % b;
+            if (j == 0) #less else if (j + 1 == b) #equal else #greater
+          } else #equal
+        };
+
+        // (name, compare for n elements with this longRun, whether it looks at keys)
+        let cases : [(Text, (Nat, Nat) -> Compare, Bool)] = [
+          ("random answers", func(_, _) = answers(1, 1, 1), false),
+          ("random, mostly #equal", func(_, _) = answers(1, 8, 1), false),
+          ("random, mostly #less", func(_, _) = answers(8, 1, 1), false),
+          ("random, mostly #greater", func(_, _) = answers(1, 1, 8), false),
+          ("always #less", func(_, _) = func(_, _) = #less, false),
+          ("always #equal", func(_, _) = func(_, _) = #equal, false),
+          ("always #greater", func(_, _) = func(_, _) = #greater, false),
+          ("cyclic, m = longRun - 3", func(_, r) = cyclic(r - 3 : Nat, #less), false),
+          ("cyclic, m = 3 * longRun / 4", func(_, r) = cyclic(3 * r / 4, #less), false),
+          ("cyclic, m = longRun / 2", func(_, r) = cyclic(r / 2, #less), false),
+          ("cyclic, m = 7", func(_, _) = cyclic(7, #less), false),
+          ("cyclic from #greater, m = longRun - 3", func(_, r) = cyclic(r - 3 : Nat, #greater), false),
+          ("blocks of longRun - 1", func(_, r) = blocks(r - 1 : Nat), false),
+          ("blocks of 3 * longRun / 4", func(_, r) = blocks(3 * r / 4), false),
+          ("blocks of longRun / 2 + 1", func(_, r) = blocks(r / 2 + 1), false),
+          ("never #equal: #less if <=", func(_, _) = func(a, b) = if (a.0 <= b.0) #less else #greater, true),
+          ("equal if within 2", func(_, _) = func(a, b) = if (a.0 + 2 >= b.0 and b.0 + 2 >= a.0) #equal else Nat.compare(a.0, b.0), true),
+          ("key 0 equal to every key", func(_, _) = func(a, b) = if (a.0 == 0 or b.0 == 0) #equal else Nat.compare(a.0, b.0), true),
+          ("key 0 greater than every key, both ways", func(_, _) = func(a, b) = if (a.0 == 0 or b.0 == 0) #greater else Nat.compare(a.0, b.0), true),
+          (
+            "rock-paper-scissors on key % 3",
+            func(_, _) = func(a, b) {
+              let (x, y) = (a.0 % 3, b.0 % 3);
+              if (x == y) Nat.compare(a.0, b.0) else if ((x + 1) % 3 == y) #less else #greater
+            },
+            true
+          )
+        ];
+        let sorts : [(Text, ([E], Compare) -> [E])] = [
+          ("VarArray.sortInPlace", func(input, compare) { let a = input.toVarArray<E>(); a.sortInPlace(compare); a.toArray() }),
+          ("Array.sort", func(input, compare) = input.sort(compare)),
+          ("Iter.sort", func(input, compare) = input.values().sort(compare).toArray())
+        ];
+
+        for (n in [17, 40, 63, 64, 65, 100, 255, 256, 1_000, 4_096, 10_000].values()) {
+          let longRun = longRunFor(n);
+          let bound = 2 * n * log2(n);
+          let shapes : [(Text, [Nat])] = [
+            ("random", Array.tabulate(n, func _ = random.below(n))),
+            ("sorted", Array.tabulate(n, func i = i)),
+            ("descending", Array.tabulate(n, func i = (n - i : Nat))),
+            ("few keys", Array.tabulate(n, func _ = random.below(n / 8 + 2))),
+            ("sorted, a tenth changed", Array.tabulate(n, func i = if (random.below(10) == 0) random.below(n) else i))
+          ];
+          for ((name, make, keyed) in cases.values()) {
+            for ((shape, keys) in (if (keyed) shapes else [shapes[1]]).values()) {
+              let input = withIds(keys);
+              for ((sortName, sort) in sorts.values()) {
+                let context = sortName # ", " # name # ", " # shape # ", size " # n.toText();
+                let compare = make(n, longRun);
+                var count = 0;
+                func limited(a : E, b : E) : Order.Order {
+                  count += 1;
+                  if (count > bound) Runtime.trap(context # ": more than " # bound.toText() # " comparisons");
+                  compare(a, b)
+                };
+                checkPermutation(context, input, sort(input, limited))
+              }
+            }
+          }
+        }
+      }
     )
   }
 );

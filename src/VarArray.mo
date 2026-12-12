@@ -191,6 +191,12 @@ module {
   /// Creates a new sorted copy of the mutable array according to `compare`.
   /// Sort is deterministic and stable.
   ///
+  /// `compare` must be a total order: the same answer for the same two elements every time,
+  /// `compare(b, a)` the opposite of `compare(a, b)`, and transitive, for `#equal` as for
+  /// `#less`. Otherwise, for example for a comparison within a tolerance, the result holds
+  /// each element exactly once in an unspecified order, and the sort still takes
+  /// O(size * log(size)) comparisons.
+  ///
   /// ```motoko include=import
   /// import Nat "mo:core/Nat";
   ///
@@ -213,6 +219,13 @@ module {
 
   /// Sorts the elements in a mutable array in place according to `compare`.
   /// Sort is deterministic and stable. This modifies the original array.
+  ///
+  /// `compare` must be a total order: the same answer for the same two elements every time,
+  /// `compare(b, a)` the opposite of `compare(a, b)`, and transitive, for `#equal` as for
+  /// `#less`. Otherwise, for example for a comparison within a tolerance, the result holds
+  /// each element exactly once in an unspecified order, and the sort still takes
+  /// O(size * log(size)) comparisons, as long as `compare` does not
+  /// change the array.
   ///
   /// ```motoko include=import
   /// import Nat "mo:core/Nat";

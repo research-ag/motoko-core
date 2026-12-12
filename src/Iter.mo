@@ -800,6 +800,12 @@ module {
   /// Sorted iterator.  Will iterate over *all* elements to sort them, necessarily.
   /// Sort is deterministic and stable.
   ///
+  /// `compare` must be a total order: the same answer for the same two elements every time,
+  /// `compare(b, a)` the opposite of `compare(a, b)`, and transitive, for `#equal` as for
+  /// `#less`. Otherwise, for example for a comparison within a tolerance, the result holds
+  /// each element exactly once in an unspecified order, and the sort still takes
+  /// O(size * log(size)) comparisons.
+  ///
   /// ```motoko include=import
   /// import Nat "mo:core/Nat";
   ///

@@ -165,11 +165,10 @@ module {
     public type Queue<T> = (List<T>, Nat, List<T>);
 
     public module Set {
-      public type Tree<T> = {
-        #red : (Tree<T>, T, Tree<T>);
-        #black : (Tree<T>, T, Tree<T>);
-        #leaf
-      };
+      // A node is one tuple with its color as a field; `null` is a leaf.
+      // (An option around a tuple is not boxed, so a node is a single heap
+      // object.)
+      public type Tree<T> = ?({ #red; #black }, Tree<T>, T, Tree<T>);
 
       public type Set<T> = { size : Nat; root : Tree<T> }
     };

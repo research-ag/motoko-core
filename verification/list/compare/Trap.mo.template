@@ -1,0 +1,10 @@
+// One call that must trap. scripts/compare.sh replaces SIZE and CALL.
+import List "List.gen";
+import Prim "mo:⛔";
+
+let list = List.empty<Nat>();
+var i = 0;
+while (i < SIZE) { List.add(list, i); i += 1 };
+Prim.debugPrint("before the call");
+ignore List.CALL;
+Prim.debugPrint("NO TRAP");

@@ -1,0 +1,180 @@
+// The calls of src/trace.rs on the original List.mo, printing the same lines.
+// scripts/compare.sh replaces PART and runs both. Keep the two files the same.
+import List "List.gen";
+import Prim "mo:⛔";
+
+let part : Nat32 = PART;
+
+class Rng(seed : Nat32) {
+  var x = seed;
+  public func next() : Nat32 {
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    x;
+  };
+  public func below(n : Nat32) : Nat32 = next() % n;
+};
+
+func n64(n : Nat) : Nat64 = Prim.natToNat64(n);
+func wide(n : Nat32) : Nat64 = Prim.nat32ToNat64(n);
+
+class Test(seed : Nat32) {
+  public let rng : Rng = Rng((seed *% 2654435761) | 1);
+  let list = List.empty<Nat32>();
+  public var hash : Nat64 = 0;
+  var calls : Nat32 = 0;
+  var most : Nat = 0;
+
+  public func mix(x : Nat64) {
+    hash := (hash ^ x) *% 0x100_0000_01B3;
+    hash ^= hash >> 29;
+  };
+
+  func element(x : ?Nat32) {
+    switch x {
+      case null mix(1);
+      case (?x) mix(wide(x) + 2);
+    };
+  };
+
+  func layout(slots : Bool) {
+    mix(n64(list.blockIndex));
+    mix(n64(list.elementIndex));
+    mix(n64(list.blocks.size()));
+    for (block in list.blocks.vals()) {
+      mix(n64(block.size()));
+      if slots { for (x in block.vals()) element(x) };
+    };
+  };
+
+  func called() {
+    calls += 1;
+    layout(calls % 64 == 0);
+    let n = List.size(list);
+    if (n > most) most := n;
+  };
+
+  public func add() {
+    let x = rng.next();
+    List.add(list, x);
+    called();
+  };
+  public func removeLast() { element(List.removeLast(list)); called() };
+  public func clear() { List.clear(list); called() };
+  func get(i : Nat) { element(List.get(list, i)); called() };
+  func at(i : Nat) { element(?List.at(list, i)); called() };
+
+  public func look() {
+    let n = List.size(list);
+    mix(n64(List.size(list)));
+    called();
+    mix(if (List.isEmpty(list)) 1 else 0);
+    called();
+    element(List.first(list));
+    called();
+    element(List.last(list));
+    called();
+    let i = Prim.nat32ToNat(rng.below(Prim.natToNat32(n) + 3));
+    get(i);
+    get(n);
+    get(2 ** 64 + i);
+    get(2 ** (i % 64));
+    if (n > 0) {
+      let i = Prim.nat32ToNat(rng.below(Prim.natToNat32(n)));
+      at(i);
+      at(n - 1);
+      let x = rng.next();
+      List.put(list, i, x);
+      called();
+      at(i);
+    };
+  };
+
+  public func line(name : Text, a : Nat) {
+    layout(true);
+    Prim.debugPrint(name # " " # debug_show a # ": calls=" # debug_show (Prim.nat32ToNat(calls)) # " most=" # debug_show most # " hash=" # debug_show (Prim.nat64ToNat(hash)));
+  };
+};
+
+func times(n : Nat, f : () -> ()) {
+  var i = 0;
+  while (i < n) { f(); i += 1 };
+};
+
+func around(n : Nat) {
+  let t = Test(Prim.natToNat32(n) + 1);
+  times(n, t.add);
+  var r = 1;
+  while (r <= 6) {
+    times(r, t.add);
+    t.look();
+    times(2 * r, t.removeLast);
+    t.look();
+    times(r, t.add);
+    r += 1;
+  };
+  times(n + 14, t.removeLast);
+  t.look();
+  t.line("around", n);
+};
+
+func walk(seed : Nat32) {
+  let t = Test(seed + 1000);
+  times(40, func() {
+    let up = t.rng.below(100);
+    let len = t.rng.below(1200);
+    times(Prim.nat32ToNat(len), func() {
+      let r = t.rng.below(100);
+      if (r < 4) t.look()
+      else if (t.rng.below(100) < up) t.add()
+      else t.removeLast();
+    });
+    if (t.rng.below(12) == 0) t.clear();
+  });
+  t.line("walk", Prim.nat32ToNat(seed));
+};
+
+func positions(part : Nat32) {
+  let t = Test(part + 77);
+  var k : Nat64 = 0;
+  while (k < 64) {
+    var d : Nat64 = 0;
+    while (d < 200) {
+      let near = ((if (d % 2 == 0) (1 : Nat64) else (3 : Nat64)) << k) +% d / 2 -% 50;
+      let high = wide(t.rng.next());
+      let any = ((high << 32) | wide(t.rng.next())) >> k;
+      for (i in [near, any].vals()) {
+        let (a, b) = List.locate(Prim.nat64ToNat(i));
+        t.mix(n64(a));
+        t.mix(n64(b));
+        if (i < (1 : Nat64) << 61) {
+          // `size` only reads the two position fields.
+          t.mix(n64(List.size<Nat>({ var blocks = [var]; var blockIndex = a; var elementIndex = b })));
+          t.mix(n64(List.dataBlockSize(a)));
+          t.mix(n64(List.newIndexBlockLength(Prim.natToNat32(a))));
+        };
+      };
+      d += 1;
+    };
+    Prim.debugPrint("positions " # debug_show (Prim.nat64ToNat(k)) # ": hash=" # debug_show (Prim.nat64ToNat(t.hash)));
+    k += 1;
+  };
+};
+
+var n : Nat32 = 0;
+while (n < 400) {
+  if (n % 8 == part) around(Prim.nat32ToNat(n));
+  n += 1;
+};
+var i : Nat32 = 0;
+for (k in [4, 5, 6].vals()) {
+  for (n in [4 ** k, 2 * 4 ** k].vals()) {
+    for (d in [0, 1, 2, 3, 4].vals()) {
+      if (i % 8 == part) around(n + d - 2);
+      i += 1;
+    };
+  };
+};
+for (s in ([0, 1, 2, 3, 4, 5] : [Nat32]).vals()) walk(part + 8 * s);
+positions(part);

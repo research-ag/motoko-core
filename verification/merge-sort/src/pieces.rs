@@ -1,4 +1,5 @@
 //! `module Pieces` of MergeSort.mo: sorting around the runs that are kept.
+use crate::cost::*;
 use crate::insertion::*;
 use crate::merge::*;
 use crate::runs::*;
@@ -165,9 +166,10 @@ fn find_pieces<T: Copy, C: Compare<T>>(
     first_start: u32,
     first_len: u32,
     lengths: &mut Vec<u32>,
+    meter: &mut Meter,
 ) -> (r: u32)
     requires
-        2 <= long_run <= size <= old(array).len(),
+        9 <= long_run <= size <= old(array).len(),
         size < 0x8000_0000,
         first_len >= long_run,
         first_start + first_len <= size,
@@ -183,7 +185,10 @@ fn find_pieces<T: Copy, C: Compare<T>>(
         good(*compare, final(array)@, final(lengths)@, 0, r as int),
         frame(old(array)@, final(array)@, 0, size as int),
         rel(*compare, final(array)@.subrange(0, size as int), old(array)@.subrange(0, size as int)),
+        old(meter).calls() <= final(meter).calls() <= old(meter).calls() + 3 * (size - (first_start + first_len)),
+        old(meter).steps() <= final(meter).steps() <= old(meter).steps() + 8 * size + 1,
 {
+    meter.tick();
     let mut start: u32 = first_start;
     let mut len: u32 = first_len;
     let mut count: u32 = 0;
@@ -201,8 +206,11 @@ fn find_pieces<T: Copy, C: Compare<T>>(
 
     while len > 0
         invariant
+            old(meter).calls() <= meter.calls() <= old(meter).calls() + 3 * (start + len - (first_start + first_len)),
+            old(meter).steps() <= meter.steps() <= old(meter).steps() + 1 + 7 * (start + len) + 3 * kept,
+            9 * kept <= end,
             c == *compare,
-            2 <= long_run <= size <= array.len(),
+            9 <= long_run <= size <= array.len(),
             size < 0x8000_0000,
             lengths.len() == old(lengths).len(),
             lengths.len() == 2 * (size as int / long_run as int) + 1,
@@ -221,6 +229,7 @@ fn find_pieces<T: Copy, C: Compare<T>>(
             rel(c, array@.subrange(0, size as int), old(array)@.subrange(0, size as int)),
         decreases size - end,
     {
+        meter.tick();
         proof {
             assert((kept + 1) * long_run == kept * long_run + long_run) by (nonlinear_arith);
             kept_bound(kept + 1, long_run as int, size as int);
@@ -250,6 +259,7 @@ fn find_pieces<T: Copy, C: Compare<T>>(
             end,
             0,
             Direction::NonDecreasing,
+            meter,
         );
         proof {
             let (x, y) = (next_start as int, next_start + next_len);
@@ -282,6 +292,7 @@ fn sort_stretches<T: Copy, C: Compare<T>>(
     compare: &C,
     lengths: &mut Vec<u32>,
     count: u32,
+    meter: &mut Meter,
 )
     requires
         count <= old(lengths).len(),
@@ -303,7 +314,11 @@ fn sort_stretches<T: Copy, C: Compare<T>>(
             final(array)@.subrange(0, offs(old(lengths)@, count as int)),
             old(array)@.subrange(0, offs(old(lengths)@, count as int)),
         ),
+        old(meter).calls() <= final(meter).calls(),
+        2 * final(meter).calls() <= 2 * old(meter).calls() + sort_calls2(offs(old(lengths)@, count as int), clog(offs(old(lengths)@, count as int))),
+        old(meter).steps() <= final(meter).steps() <= old(meter).steps() + 1 + count + sort_steps(offs(old(lengths)@, count as int), clog(offs(old(lengths)@, count as int))),
 {
+    meter.tick();
     let piece_count: u32 = count;
     let mut from: u32 = 0;
     let mut piece: u32 = 0;
@@ -313,10 +328,14 @@ fn sort_stretches<T: Copy, C: Compare<T>>(
     proof {
         rel_refl(c, array@.subrange(0, size));
         offs_mono(l0, 0, count as int);
+        sort_cost_add(0, 0, clog(size));
     }
 
     while piece < piece_count
         invariant
+            old(meter).calls() <= meter.calls(),
+            2 * meter.calls() <= 2 * old(meter).calls() + sort_calls2(from as int, clog(size)),
+            old(meter).steps() <= meter.steps() <= old(meter).steps() + 1 + piece + sort_steps(from as int, clog(size)),
             c == *compare,
             l0 == old(lengths)@,
             size == offs(l0, count as int),
@@ -335,6 +354,7 @@ fn sort_stretches<T: Copy, C: Compare<T>>(
             rel(c, array@.subrange(0, size), old(array)@.subrange(0, size)),
         decreases piece_count - piece,
     {
+        meter.tick();
         let entry: u32 = lengths[piece as usize];
         let len: u32 = entry & LENGTH_MASK;
         assert(entry & 0x7fff_ffff == (if entry >= 0x8000_0000 {
@@ -348,6 +368,14 @@ fn sort_stretches<T: Copy, C: Compare<T>>(
             assert(len == plen(entry));
             assert(good_at(c, array@, lengths@, n));
             offs_mono(l0, n + 1, count as int);
+            // A stretch costs what the merge sort costs on it, with the
+            // logarithm of the whole array.
+            clog_mono(len as int, size);
+            sort_cost_mono(len as int, clog(len as int), clog(size));
+            sort_cost_add(from as int, len as int, clog(size));
+            if 2 <= len <= 8 {
+                leaf_cost(len as int);
+            }
         }
 
         if entry > LENGTH_MASK {
@@ -355,9 +383,9 @@ fn sort_stretches<T: Copy, C: Compare<T>>(
             let ghost l1 = lengths@;
             let ghost (x, y) = (from as int, from + len);
             if len > 8 {
-                merge_sort_in_place(array, buffer, compare, from, from + len);
+                merge_sort_in_place(array, buffer, compare, from, from + len, meter);
             } else if len > 1 {
-                insertion_sort_small(array, compare, from, len);
+                insertion_sort_small(array, compare, from, len, meter);
             } else {
                 proof { rel_refl(c, a1.subrange(x, y)); }
             }
@@ -402,6 +430,7 @@ fn merge_pieces<T: Copy, C: Compare<T>>(
     compare: &C,
     lengths: &mut Vec<u32>,
     pieces: u32,
+    meter: &mut Meter,
     Ghost(size): Ghost<int>,
     Ghost(longest): Ghost<int>,
 )
@@ -420,13 +449,26 @@ fn merge_pieces<T: Copy, C: Compare<T>>(
         frame(old(array)@, final(array)@, 0, size),
         rel(*compare, final(array)@.subrange(0, size), old(array)@.subrange(0, size)),
         consistent::<T, C>(*compare) ==> sorted(*compare, final(array)@.subrange(0, size)),
+        // Every round moves each element at most once.
+        old(meter).calls() <= final(meter).calls() <= old(meter).calls() + size * clog(pieces as int),
+        old(meter).steps() <= final(meter).steps() <= old(meter).steps() + 1 + 6 * (size * clog(pieces as int)),
 {
+    meter.tick();
     let mut count: u32 = pieces;
     let ghost c = *compare;
-    proof { rel_refl(c, array@.subrange(0, size)); }
+    let ghost mut rounds: int = 0;
+    proof {
+        rel_refl(c, array@.subrange(0, size));
+        offs_mono(lengths@, 0, pieces as int);
+        assert(size * 0 == 0);
+    }
 
     while count > 1
         invariant
+            0 <= rounds,
+            rounds + clog(count as int) == clog(pieces as int),
+            old(meter).calls() <= meter.calls() <= old(meter).calls() + size * rounds,
+            old(meter).steps() <= meter.steps() <= old(meter).steps() + 1 + 6 * (size * rounds),
             c == *compare,
             1 <= count <= lengths.len(),
             count < 0x8000_0000,
@@ -441,6 +483,8 @@ fn merge_pieces<T: Copy, C: Compare<T>>(
             rel(c, array@.subrange(0, size), old(array)@.subrange(0, size)),
         decreases count,
     {
+        meter.tick();
+        let ghost (calls, steps) = (meter.calls(), meter.steps());
         let mut read: u32 = 0;
         let mut written: u32 = 0;
         let mut from: u32 = 0;
@@ -449,6 +493,8 @@ fn merge_pieces<T: Copy, C: Compare<T>>(
 
         while read < count
             invariant
+                calls <= meter.calls() <= calls + from,
+                steps <= meter.steps() <= steps + 5 * from,
                 c == *compare,
                 1 < count <= lengths.len(),
                 count < 0x8000_0000,
@@ -477,6 +523,7 @@ fn merge_pieces<T: Copy, C: Compare<T>>(
                 rel(c, array@.subrange(0, size), old(array)@.subrange(0, size)),
             decreases count + 1 - read,
         {
+            meter.tick();
             let mut len: u32 = lengths[read as usize];
             let ghost (r, w) = (read as int, written as int);
             let ghost l1 = lengths@;
@@ -517,7 +564,7 @@ fn merge_pieces<T: Copy, C: Compare<T>>(
                     }
                 }
 
-                merge_runs(array, buffer, compare, from, mid, mid + next_len);
+                merge_runs(array, buffer, compare, from, mid, mid + next_len, meter);
 
                 len += next_len;
             }
@@ -553,10 +600,20 @@ fn merge_pieces<T: Copy, C: Compare<T>>(
             written += 1;
         }
 
+        proof {
+            assert(good_at(c, array@, lengths@, 0));
+            offs_mono(lengths@, 1, written as int);
+            assert(offs(lengths@, 1) == offs(lengths@, 0) + plen(lengths@[0]));
+            assert(from == size && size >= 1);
+            assert(written == (count + 1) / 2);
+            assert(size * (rounds + 1) == size * rounds + size) by (nonlinear_arith);
+            rounds = rounds + 1;
+        }
         count = written;
     }
     proof {
         assert(good_at(c, array@, lengths@, 0));
+        clog_mono(count as int, 1);
         assert(offs(lengths@, 1) == offs(lengths@, 0) + plen(lengths@[0]));
     }
 }
@@ -568,19 +625,25 @@ pub fn sort_pieces<T: Copy, C: Compare<T>>(
     first_run: u32,
     first_direction: Direction,
     long_run: u32,
+    meter: &mut Meter,
 )
     requires
         64 <= size <= old(array).len(),
         size < 0x8000_0000,
         first_run < size,
-        2 <= long_run <= size,
+        9 <= long_run <= size,
+        size as int / long_run as int <= 31,
         first_direction is NonDecreasing || first_run >= 2,
         is_run(*compare, old(array)@.subrange(0, first_run as int), first_direction),
     ensures
         frame(old(array)@, final(array)@, 0, size as int),
         rel(*compare, final(array)@.subrange(0, size as int), old(array)@.subrange(0, size as int)),
         consistent::<T, C>(*compare) ==> sorted(*compare, final(array)@.subrange(0, size as int)),
+        old(meter).calls() <= final(meter).calls(),
+        2 * (final(meter).calls() + first_run) <= 2 * old(meter).calls() + sort_calls2(size as int, clog(size as int)) + 18 * size,
+        old(meter).steps() <= final(meter).steps() <= old(meter).steps() + sort_steps(size as int, clog(size as int)) + 56 * size,
 {
+    meter.tick();
     if size >= STRETCH_BIT {
         // Proved unreachable: `size` is below 2^31.
         panic!("MergeSort: cannot sort 2^31 or more elements");
@@ -596,23 +659,24 @@ pub fn sort_pieces<T: Copy, C: Compare<T>>(
         0,
         first_run,
         first_direction,
+        meter,
     );
 
     if first_len == 0 {
-        merge_sort_whole(array, size, compare);
+        merge_sort_whole(array, size, compare, meter);
         return;
     }
     let ghost a1 = array@;
     proof {
         rel_widen(c, a0, a1, first_start as int, first_start + first_len, 0, n);
-        assert(0 <= size as int / long_run as int <= size as int / 2) by (nonlinear_arith)
+        assert(0 <= size as int / long_run as int <= size as int / 9) by (nonlinear_arith)
             requires
-                long_run >= 2,
+                long_run >= 9,
                 size >= 0,
         ;
     }
     let max_pieces: usize = (2 * (size / long_run) + 1) as usize;
-    let mut lengths: Vec<u32> = vec![0; max_pieces];
+    let mut lengths: Vec<u32> = meter.new_vec(0u32, max_pieces);
     let count = find_pieces(
         array,
         compare,
@@ -621,7 +685,10 @@ pub fn sort_pieces<T: Copy, C: Compare<T>>(
         first_start,
         first_len,
         &mut lengths,
+        meter,
     );
+    let ghost steps2 = meter.steps();
+    let ghost calls2 = meter.calls();
     let ghost a2 = array@;
     let ghost l = lengths@;
 
@@ -631,6 +698,8 @@ pub fn sort_pieces<T: Copy, C: Compare<T>>(
 
     while piece < count
         invariant
+            meter.calls() == calls2,
+            meter.steps() == steps2 + piece,
             piece <= count <= lengths.len(),
             count >= 1,
             l == lengths@,
@@ -638,10 +707,12 @@ pub fn sort_pieces<T: Copy, C: Compare<T>>(
             piece == 0 ==> longest == 0,
             piece > 0 ==> has_big(l, 0, piece as int, longest as int),
             longest <= size,
+            stretch_need <= size / 2,
             forall|i: int|
                 0 <= i < piece && #[trigger] l[i] >= 0x8000_0000 ==> plen(l[i]) / 2 <= stretch_need,
         decreases count - piece,
     {
+        meter.tick();
         let entry: u32 = lengths[piece as usize];
         let len: u32 = entry & LENGTH_MASK;
         assert(entry & 0x7fff_ffff == (if entry >= 0x8000_0000 {
@@ -685,10 +756,11 @@ pub fn sort_pieces<T: Copy, C: Compare<T>>(
     } else {
         merge_need
     };
-    let mut buffer = vec![array[0]; buffer_size as usize];
+    let mut buffer = meter.new_vec(array[0], buffer_size as usize);
 
-    sort_stretches(array, &mut buffer, compare, &mut lengths, count);
+    sort_stretches(array, &mut buffer, compare, &mut lengths, count, meter);
     let ghost a3 = array@;
+    let ghost steps3 = meter.steps();
     proof {
         let k = choose|k: int| 0 <= k < count && plen(#[trigger] l[k]) >= longest;
         assert(plen(lengths@[k]) == plen(l[k]));
@@ -697,16 +769,30 @@ pub fn sort_pieces<T: Copy, C: Compare<T>>(
         }
         offs_same(l, lengths@, count as int);
     }
+    proof {
+        // At most 63 pieces, so at most 6 rounds.
+        clog_mono(count as int, 64);
+        assert(clog(64) == 6) by (compute);
+        assert(0 <= n * clog(count as int) <= n * 6) by (nonlinear_arith)
+            requires
+                0 <= clog(count as int) <= 6,
+                n >= 0,
+        ;
+    }
     merge_pieces(
         array,
         &mut buffer,
         compare,
         &mut lengths,
         count,
+        meter,
         Ghost(size as int),
         Ghost(longest as int),
     );
     proof {
+        assert(steps2 <= old(meter).steps() + 15 * n + 67);
+        assert(steps3 <= steps2 + 127 + n / 2 + sort_steps(n, clog(n)));
+        assert(meter.steps() <= steps3 + 1 + 36 * n);
         rel_trans(c, a2.subrange(0, n), a1.subrange(0, n), a0.subrange(0, n));
         rel_trans(c, a3.subrange(0, n), a2.subrange(0, n), a0.subrange(0, n));
         rel_trans(c, array@.subrange(0, n), a3.subrange(0, n), a0.subrange(0, n));

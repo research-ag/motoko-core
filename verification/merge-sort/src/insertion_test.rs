@@ -1,5 +1,6 @@
 //! Run-time test of the two trusted insertion sorts against their contract.
 use crate::insertion::*;
+use crate::cost::Meter;
 use crate::recorder::*;
 use core::cmp::Ordering;
 use std::cell::RefCell;
@@ -17,12 +18,12 @@ fn run(keys: &[u32], make: &dyn Fn() -> Recorder) -> [Vec<Elem>; 2] {
     src.extend([MARK; PAD]);
 
     let mut a = src.clone();
-    insertion_sort_small(&mut a, &make(), PAD as u32, len as u32);
+    insertion_sort_small(&mut a, &make(), PAD as u32, len as u32, &mut Meter::new());
     assert!(a.len() == src.len() && a[..PAD] == src[..PAD] && a[PAD + len..] == src[PAD + len..]);
 
     let to = PAD + 2;
     let mut dest = vec![MARK; to + len + PAD];
-    insertion_sort_small_move(&src, &mut dest, &make(), PAD as u32, len as u32, to as u32);
+    insertion_sort_small_move(&src, &mut dest, &make(), PAD as u32, len as u32, to as u32, &mut Meter::new());
     assert!(dest.len() == to + len + PAD);
     assert!(dest[..to].iter().chain(&dest[to + len..]).all(|&x| x == MARK));
 
@@ -66,9 +67,10 @@ fn arrays(len: usize, base: u32, f: &mut dyn FnMut(&[u32])) {
 
 /// Every possible sequence of answers, consistent or not: the sorts only ask
 /// "is it #less?", so all paths through them are the yes/no sequences they can
-/// be led along. Each path must give every element once.
-fn all_answers(len: usize) -> usize {
-    let mut paths = 0;
+/// be led along. Each path must give every element once, and make no more
+/// calls than the contract says.
+fn all_answers(len: usize) -> (usize, usize) {
+    let (mut paths, mut most) = (0, 0);
     for which in 0..2 {
         let mut plan: Vec<bool> = vec![];
         loop {
@@ -93,9 +95,9 @@ fn all_answers(len: usize) -> usize {
             let mut out = vec![MARK; PAD + len];
             if which == 0 {
                 out = src.clone();
-                insertion_sort_small(&mut out, &make(), PAD as u32, len as u32);
+                insertion_sort_small(&mut out, &make(), PAD as u32, len as u32, &mut Meter::new());
             } else {
-                insertion_sort_small_move(&src, &mut out, &make(), PAD as u32, len as u32, PAD as u32);
+                insertion_sort_small_move(&src, &mut out, &make(), PAD as u32, len as u32, PAD as u32, &mut Meter::new());
             }
             let mut seen: Vec<u32> = out[PAD..].iter().map(|x| x.1).collect();
             seen.sort();
@@ -103,6 +105,9 @@ fn all_answers(len: usize) -> usize {
             paths += 1;
             // The next path: turn the last "no" into "yes".
             let (used, mut p) = asked.borrow().clone();
+            // The trusted bound on the calls.
+            assert!(used <= len * (len - 1) / 2);
+            most = most.max(used);
             p.truncate(used);
             while p.last() == Some(&true) {
                 p.pop();
@@ -114,7 +119,7 @@ fn all_answers(len: usize) -> usize {
             plan = p;
         }
     }
-    paths
+    (paths, most)
 }
 
 pub fn main() {
@@ -136,8 +141,8 @@ pub fn main() {
                     check_sorted(k);
                     all += 1;
                 });
-                let paths = all_answers(len);
-                format!("length {len}: {perms} permutations, {small} arrays of keys 0-2, {all} arrays of keys below {len}, {paths} answer paths")
+                let (paths, most) = all_answers(len);
+                format!("length {len}: {perms} permutations, {small} arrays of keys 0-2, {all} arrays of keys below {len}, {paths} answer paths with at most {most} calls")
             })
         })
         .collect();

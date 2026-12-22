@@ -1,3 +1,4 @@
+mod cost;
 mod example;
 mod insertion;
 mod insertion_test;

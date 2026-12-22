@@ -1,4 +1,5 @@
 //! `module Merge` of MergeSort.mo: the merges and the top-down merge sort.
+use crate::cost::*;
 use crate::insertion::*;
 use crate::spec::*;
 use core::cmp::Ordering;
@@ -269,6 +270,7 @@ fn merge_into_buffer<T: Copy, C: Compare<T>>(
     mid: u32,
     size: u32,
     offset: u32,
+    meter: &mut Meter,
 )
     requires
         from < mid < from + size,
@@ -285,7 +287,10 @@ fn merge_into_buffer<T: Copy, C: Compare<T>>(
             array@.subrange(from as int, mid as int) + old(buffer)@.subrange(offset + (mid - from), offset + size),
         ),
         consistent::<T, C>(*compare) ==> sorted(*compare, final(buffer)@.subrange(offset as int, offset + size)),
+        old(meter).calls() <= final(meter).calls() <= old(meter).calls() + size - 1,
+        old(meter).steps() <= final(meter).steps() <= old(meter).steps() + 2 * size + 1,
 {
+    meter.tick();
     let low_len: u32 = mid - from;
     let low_end: u32 = mid;
     let mut pos: u32 = offset;
@@ -305,6 +310,8 @@ fn merge_into_buffer<T: Copy, C: Compare<T>>(
 
     loop
         invariant_except_break
+            old(meter).calls() <= meter.calls() <= old(meter).calls() + (pos - offset),
+            old(meter).steps() <= meter.steps() <= old(meter).steps() + 1 + 2 * (pos - offset),
             low < low_end,
             high < high_end,
             low_elem == array@[low as int],
@@ -324,15 +331,18 @@ fn merge_into_buffer<T: Copy, C: Compare<T>>(
             offset + low_len <= high,
             frame(old(buffer)@, buffer@, offset as int, offset + size),
         ensures
+            old(meter).calls() <= meter.calls() <= old(meter).calls() + size - 1,
+            old(meter).steps() <= meter.steps() <= old(meter).steps() + 1 + 2 * size,
             rel(*compare, buffer@.subrange(offset as int, high_end as int), base),
             consistent::<T, C>(*compare) ==> sorted(*compare, buffer@.subrange(offset as int, high_end as int)),
         decreases (low_end - low) + (high_end - high),
     {
+        meter.tick();
         let ghost b0 = buffer@;
         let ghost out = b0.subrange(offset as int, pos as int);
         let ghost lo = array@.subrange(low as int, low_end as int);
         let ghost hi = b0.subrange(high as int, high_end as int);
-        match compare.compare(high_elem, low_elem) {
+        match meter.compare(compare, high_elem, low_elem) {
             Ordering::Less => {
                 proof { front_high(*compare, out, lo, hi, base); }
                 buffer.set(pos as usize, high_elem);
@@ -346,6 +356,8 @@ fn merge_into_buffer<T: Copy, C: Compare<T>>(
                 if high == high_end {
                     while low < low_end
                         invariant
+                            old(meter).calls() <= meter.calls() <= old(meter).calls() + size - 1,
+                            old(meter).steps() <= meter.steps() <= old(meter).steps() + 1 + 2 * (pos - offset),
                             from <= low <= low_end == mid <= array.len(),
                             high == high_end == offset + size <= buffer.len(),
                             pos == offset + (low - from) + (high - offset - low_len),
@@ -361,6 +373,7 @@ fn merge_into_buffer<T: Copy, C: Compare<T>>(
                             ),
                         decreases low_end - low,
                     {
+                        meter.tick();
                         let ghost out = buffer@.subrange(offset as int, pos as int);
                         let ghost lo = array@.subrange(low as int, low_end as int);
                         let ghost hi = buffer@.subrange(high as int, high_end as int);
@@ -418,6 +431,7 @@ fn merge_from_buffer<T: Copy, C: Compare<T>>(
     from: u32,
     mid: u32,
     to: u32,
+    meter: &mut Meter,
 )
     requires
         from < mid < to <= old(array).len(),
@@ -432,7 +446,10 @@ fn merge_from_buffer<T: Copy, C: Compare<T>>(
             buffer@.subrange(0, mid - from) + old(array)@.subrange(mid as int, to as int),
         ),
         consistent::<T, C>(*compare) ==> sorted(*compare, final(array)@.subrange(from as int, to as int)),
+        old(meter).calls() <= final(meter).calls() <= old(meter).calls() + (to - from) - 1,
+        old(meter).steps() <= final(meter).steps() <= old(meter).steps() + 2 * (to - from) + 1,
 {
+    meter.tick();
     let low_len: u32 = mid - from;
     let high_end: u32 = to;
     let mut pos: u32 = from;
@@ -451,6 +468,8 @@ fn merge_from_buffer<T: Copy, C: Compare<T>>(
 
     loop
         invariant_except_break
+            old(meter).calls() <= meter.calls() <= old(meter).calls() + (pos - from),
+            old(meter).steps() <= meter.steps() <= old(meter).steps() + 1 + 2 * (pos - from),
             low < low_len,
             high < high_end,
             low_elem == buffer@[low as int],
@@ -468,15 +487,18 @@ fn merge_from_buffer<T: Copy, C: Compare<T>>(
             pos == from + low + (high - mid),
             frame(old(array)@, array@, from as int, to as int),
         ensures
+            old(meter).calls() <= meter.calls() <= old(meter).calls() + (to - from) - 1,
+            old(meter).steps() <= meter.steps() <= old(meter).steps() + 1 + 2 * (to - from),
             rel(*compare, array@.subrange(from as int, to as int), base),
             consistent::<T, C>(*compare) ==> sorted(*compare, array@.subrange(from as int, to as int)),
         decreases (low_len - low) + (high_end - high),
     {
+        meter.tick();
         let ghost a0 = array@;
         let ghost out = a0.subrange(from as int, pos as int);
         let ghost lo = buffer@.subrange(low as int, low_len as int);
         let ghost hi = a0.subrange(high as int, high_end as int);
-        match compare.compare(high_elem, low_elem) {
+        match meter.compare(compare, high_elem, low_elem) {
             Ordering::Less => {
                 proof { front_high(*compare, out, lo, hi, base); }
                 array.set(pos as usize, high_elem);
@@ -490,6 +512,8 @@ fn merge_from_buffer<T: Copy, C: Compare<T>>(
                 if high == high_end {
                     while low < low_len
                         invariant
+                            old(meter).calls() <= meter.calls() <= old(meter).calls() + (to - from) - 1,
+                            old(meter).steps() <= meter.steps() <= old(meter).steps() + 1 + 2 * (pos - from),
                             from < mid <= high == high_end == to <= array.len(),
                             low <= low_len == mid - from <= buffer.len(),
                             pos == from + low + (high - mid),
@@ -503,6 +527,7 @@ fn merge_from_buffer<T: Copy, C: Compare<T>>(
                             ),
                         decreases low_len - low,
                     {
+                        meter.tick();
                         let ghost out = array@.subrange(from as int, pos as int);
                         let ghost lo = buffer@.subrange(low as int, low_len as int);
                         let ghost hi = array@.subrange(high as int, high_end as int);
@@ -592,6 +617,7 @@ pub fn merge_runs<T: Copy, C: Compare<T>>(
     from: u32,
     mid: u32,
     to: u32,
+    meter: &mut Meter,
 )
     requires
         from < mid < to <= old(array).len(),
@@ -610,13 +636,16 @@ pub fn merge_runs<T: Copy, C: Compare<T>>(
             old(array)@.subrange(from as int, to as int),
         ),
         consistent::<T, C>(*compare) ==> sorted(*compare, final(array)@.subrange(from as int, to as int)),
+        old(meter).calls() <= final(meter).calls() <= old(meter).calls() + (to - from),
+        old(meter).steps() <= final(meter).steps() <= old(meter).steps() + 4 * (to - from),
 {
+    meter.tick();
     let ghost lo0 = array@.subrange(from as int, mid as int);
     let ghost hi0 = array@.subrange(mid as int, to as int);
     let ghost base = lo0 + hi0;
     assert(base =~= array@.subrange(from as int, to as int));
 
-    match compare.compare(array[mid as usize], array[(mid - 1) as usize]) {
+    match meter.compare(compare, array[mid as usize], array[(mid - 1) as usize]) {
         Ordering::Less => {},
         _ => {
             proof {
@@ -638,6 +667,8 @@ pub fn merge_runs<T: Copy, C: Compare<T>>(
 
         while i < low_len
             invariant
+                meter.calls() == old(meter).calls() + 1,
+                meter.steps() == old(meter).steps() + 2 + i,
                 i <= low_len == mid - from <= buffer.len(),
                 low_start == from,
                 from < mid < to <= array.len(),
@@ -645,12 +676,13 @@ pub fn merge_runs<T: Copy, C: Compare<T>>(
                 forall|k: int| 0 <= k < i ==> #[trigger] buffer@[k] == array@[from + k],
             decreases low_len - i,
         {
+            meter.tick();
             buffer.set(i as usize, array[(low_start + i) as usize]);
             i += 1;
         }
 
         assert(buffer@.subrange(0, low_len as int) =~= lo0);
-        merge_from_buffer(array, buffer, compare, from, mid, to);
+        merge_from_buffer(array, buffer, compare, from, mid, to, meter);
         return;
     }
     let high_start: u32 = mid;
@@ -658,6 +690,8 @@ pub fn merge_runs<T: Copy, C: Compare<T>>(
 
     while i < high_len
         invariant
+            meter.calls() == old(meter).calls() + 1,
+            meter.steps() == old(meter).steps() + 2 + i,
             i <= high_len == to - mid <= buffer.len(),
             high_start == mid,
             from < mid < to <= array.len(),
@@ -665,6 +699,7 @@ pub fn merge_runs<T: Copy, C: Compare<T>>(
             forall|k: int| 0 <= k < i ==> #[trigger] buffer@[k] == array@[mid + k],
         decreases high_len - i,
     {
+        meter.tick();
         buffer.set(i as usize, array[(high_start + i) as usize]);
         i += 1;
     }
@@ -683,6 +718,8 @@ pub fn merge_runs<T: Copy, C: Compare<T>>(
 
     'l: loop
         invariant_except_break
+            old(meter).calls() <= meter.calls() <= old(meter).calls() + 1 + (to - pos),
+            old(meter).steps() <= meter.steps() <= old(meter).steps() + 2 + high_len + 2 * (to - pos),
             low_elem == array@[low as int],
             high_elem == buffer@[high as int],
             pos == low + high + 2,
@@ -699,16 +736,19 @@ pub fn merge_runs<T: Copy, C: Compare<T>>(
             buffer.len() == old(buffer).len(),
             frame(old(array)@, array@, from as int, to as int),
         ensures
+            old(meter).calls() <= meter.calls() <= old(meter).calls() + (to - from),
+            old(meter).steps() <= meter.steps() <= old(meter).steps() + 2 + high_len + 2 * (to - from),
             rel(*compare, array@.subrange(from as int, to as int), base),
             consistent::<T, C>(*compare) ==> sorted(*compare, array@.subrange(from as int, to as int)),
         decreases low + high,
     {
+        meter.tick();
         let ghost lo = array@.subrange(from as int, low + 1);
         let ghost hi = buffer@.subrange(0, high + 1);
         let ghost out = array@.subrange(pos as int, to as int);
         pos -= 1;
 
-        match compare.compare(high_elem, low_elem) {
+        match meter.compare(compare, high_elem, low_elem) {
             Ordering::Less => {
                 proof { back_low(*compare, lo, hi, out, base); }
                 array.set(pos as usize, low_elem);
@@ -721,6 +761,8 @@ pub fn merge_runs<T: Copy, C: Compare<T>>(
                     assert(lo.drop_last() =~= Seq::empty());
                     loop
                         invariant
+                            old(meter).calls() <= meter.calls() <= old(meter).calls() + (to - from),
+                            old(meter).steps() <= meter.steps() <= old(meter).steps() + 2 + high_len + 2 * (to - (low_start + high + 1)),
                             from == low_start < mid < to <= array.len(),
                             high < high_len == to - mid <= buffer.len(),
                             buffer.len() == old(buffer).len(),
@@ -736,6 +778,7 @@ pub fn merge_runs<T: Copy, C: Compare<T>>(
                             ),
                         decreases high,
                     {
+                        meter.tick();
                         let ghost hi = buffer@.subrange(0, high + 1);
                         let ghost out = array@.subrange(low_start + high + 1, to as int);
                         proof { back_high(*compare, Seq::empty(), hi, out, base); }
@@ -791,6 +834,7 @@ fn merge_sort_to_buffer<T: Copy, C: Compare<T>>(
     from: u32,
     to: u32,
     offset: u32,
+    meter: &mut Meter,
 )
     requires
         from + 4 <= to <= old(array).len(),
@@ -808,20 +852,27 @@ fn merge_sort_to_buffer<T: Copy, C: Compare<T>>(
             *compare,
             final(buffer)@.subrange(offset as int, offset + (to - from)),
         ),
+        old(meter).calls() <= final(meter).calls(),
+        old(meter).steps() <= final(meter).steps(),
+        2 * final(meter).calls() <= 2 * old(meter).calls() + sort_calls2(to - from, clog(to - from)),
+        final(meter).steps() <= old(meter).steps() + sort_steps(to - from, clog(to - from)) - 2,
     decreases to - from,
 {
+    meter.tick();
     let size: u32 = to - from;
 
     if size <= 8 {
-        insertion_sort_small_move(array, buffer, compare, from, size, offset);
+        proof { leaf_cost(size as int); }
+        insertion_sort_small_move(array, buffer, compare, from, size, offset, meter);
         return;
     }
     let half: u32 = size / 2;
     let mid: u32 = from + half;
+    proof { split_cost(size as int); }
     let ghost a0 = array@;
-    merge_sort_in_place(array, buffer, compare, from, mid);
+    merge_sort_in_place(array, buffer, compare, from, mid, meter);
     let ghost a1 = array@;
-    merge_sort_to_buffer(array, buffer, compare, mid, to, offset + half);
+    merge_sort_to_buffer(array, buffer, compare, mid, to, offset + half, meter);
     let ghost lo = array@.subrange(from as int, mid as int);
     let ghost hi = buffer@.subrange(offset + half, offset + size);
     proof {
@@ -839,7 +890,7 @@ fn merge_sort_to_buffer<T: Copy, C: Compare<T>>(
             to as int,
         ));
     }
-    merge_into_buffer(array, buffer, compare, from, mid, size, offset);
+    merge_into_buffer(array, buffer, compare, from, mid, size, offset, meter);
     proof {
         rel_trans(
             *compare,
@@ -856,6 +907,7 @@ pub fn merge_sort_in_place<T: Copy, C: Compare<T>>(
     compare: &C,
     from: u32,
     to: u32,
+    meter: &mut Meter,
 )
     requires
         from + 4 <= to <= old(array).len(),
@@ -870,19 +922,26 @@ pub fn merge_sort_in_place<T: Copy, C: Compare<T>>(
             old(array)@.subrange(from as int, to as int),
         ),
         consistent::<T, C>(*compare) ==> sorted(*compare, final(array)@.subrange(from as int, to as int)),
+        old(meter).calls() <= final(meter).calls(),
+        old(meter).steps() <= final(meter).steps(),
+        2 * final(meter).calls() <= 2 * old(meter).calls() + sort_calls2(to - from, clog(to - from)),
+        final(meter).steps() <= old(meter).steps() + sort_steps(to - from, clog(to - from)) - 2,
     decreases to - from,
 {
+    meter.tick();
     let size: u32 = to - from;
 
     if size <= 8 {
-        insertion_sort_small(array, compare, from, size);
+        proof { leaf_cost(size as int); }
+        insertion_sort_small(array, compare, from, size, meter);
         return;
     }
     let mid: u32 = from + size / 2;
+    proof { split_cost(size as int); }
     let ghost a0 = array@;
-    merge_sort_in_place(array, buffer, compare, mid, to);
+    merge_sort_in_place(array, buffer, compare, mid, to, meter);
     let ghost a1 = array@;
-    merge_sort_to_buffer(array, buffer, compare, from, mid, 0);
+    merge_sort_to_buffer(array, buffer, compare, from, mid, 0, meter);
     let ghost a2 = array@;
     let ghost lo = buffer@.subrange(0, mid - from);
     let ghost hi = a2.subrange(mid as int, to as int);
@@ -901,7 +960,7 @@ pub fn merge_sort_in_place<T: Copy, C: Compare<T>>(
             to as int,
         ));
     }
-    merge_from_buffer(array, buffer, compare, from, mid, to);
+    merge_from_buffer(array, buffer, compare, from, mid, to, meter);
     proof {
         rel_trans(
             *compare,
@@ -912,16 +971,21 @@ pub fn merge_sort_in_place<T: Copy, C: Compare<T>>(
     }
 }
 
-pub fn merge_sort_whole<T: Copy, C: Compare<T>>(array: &mut Vec<T>, size: u32, compare: &C)
+pub fn merge_sort_whole<T: Copy, C: Compare<T>>(array: &mut Vec<T>, size: u32, compare: &C, meter: &mut Meter)
     requires
         4 <= size <= old(array).len(),
     ensures
         frame(old(array)@, final(array)@, 0, size as int),
         rel(*compare, final(array)@.subrange(0, size as int), old(array)@.subrange(0, size as int)),
         consistent::<T, C>(*compare) ==> sorted(*compare, final(array)@.subrange(0, size as int)),
+        old(meter).calls() <= final(meter).calls(),
+        old(meter).steps() <= final(meter).steps(),
+        2 * final(meter).calls() <= 2 * old(meter).calls() + sort_calls2(size as int, clog(size as int)),
+        final(meter).steps() <= old(meter).steps() + sort_steps(size as int, clog(size as int)) + size,
 {
-    let mut buffer = vec![array[0]; (size / 2) as usize];
-    merge_sort_in_place(array, &mut buffer, compare, 0, size);
+    meter.tick();
+    let mut buffer = meter.new_vec(array[0], (size / 2) as usize);
+    merge_sort_in_place(array, &mut buffer, compare, 0, size, meter);
 }
 
 } // verus!

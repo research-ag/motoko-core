@@ -2,6 +2,7 @@
 //! which elements each call got, in order, and a hash of the result.
 //! compare/Trace.mo does the same with the original Motoko; the two outputs
 //! must be equal. Keep the generators in the two files the same.
+use crate::cost::Meter;
 use crate::recorder::*;
 use crate::sort::sort_in_place;
 use core::cmp::Ordering;
@@ -127,7 +128,7 @@ fn case(label: &str, keys: Vec<u32>, extra: u32, mode: u32, seed: u32) {
         s.h2 = s.h2.wrapping_mul(1664525).wrapping_add(x.1.wrapping_mul(65537) ^ y.1).rotate_left(7);
         answer(mode, &mut s, x, y)
     });
-    sort_in_place(&mut a, n, &compare);
+    sort_in_place(&mut a, n, &compare, &mut Meter::new());
 
     // The Rust result is also checked by itself.
     if mode == 0 {
@@ -145,6 +146,9 @@ fn case(label: &str, keys: Vec<u32>, extra: u32, mode: u32, seed: u32) {
         r2 = r2.wrapping_mul(1664525).wrapping_add(x.1.wrapping_mul(65537) ^ x.0).rotate_left(7);
     }
     let s = state.borrow();
+    // The proved bound: n * log2(n) + 10.5 * n calls.
+    let log = if n <= 1 { 0 } else { 32 - (n - 1).leading_zeros() } as u64;
+    assert!(2 * s.calls as u64 <= 2 * n as u64 * log + 21 * n as u64, "too many calls: {label}");
     println!("{label} calls={} {} {} result={r1} {r2}", s.calls, s.h1, s.h2);
 }
 

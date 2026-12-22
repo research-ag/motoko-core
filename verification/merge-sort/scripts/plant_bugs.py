@@ -16,15 +16,18 @@ BUGS = [
     ("tie taken from the high side, merge into the buffer", "merge", "fn merge_into_buffer", "Ordering::Less => {", "Ordering::Less | Ordering::Equal => {"),
     ("tie taken from the wrong side, merge from the back", "merge", "'l: loop", "Ordering::Less => {", "Ordering::Less | Ordering::Equal => {"),
     ("merge sort buffer one slot too small", "merge", "fn merge_sort_whole", "(size / 2) as usize", "(size / 2 - 1) as usize"),
-    ("shared buffer one slot too small", "pieces", "fn sort_pieces", "vec![array[0]; buffer_size as usize]", "vec![array[0]; (buffer_size - 1) as usize]"),
+    ("shared buffer one slot too small", "pieces", "fn sort_pieces", "meter.new_vec(array[0], buffer_size as usize)", "meter.new_vec(array[0], (buffer_size - 1) as usize)"),
     ("shared buffer ignores the stretches", "pieces", "fn sort_pieces", "if stretch_need > merge_need {", "if false {"),
     ("`lengths` too small", "pieces", "fn sort_pieces", "(2 * (size / long_run) + 1) as usize", "(size / long_run) as usize"),
-    ("restoreTies skipped", "runs", "pub fn straighten", "restore_ties(array, compare, from, to);", ""),
+    ("restoreTies skipped", "runs", "pub fn straighten", "restore_ties(array, compare, from, to, meter);", ""),
     ("last group not restored", "runs", "fn restore_ties", "if to - group > 1 {", "if to - group > 2 {"),
     ("ties at the start of a run forgotten", "runs", "pub fn run_length", "let mut ties = cursor - start > 2;", "let mut ties = false;"),
     ("step back over ties without its limit", "runs", "pub fn next_run", "let limit: u32 = run_start + long_run / 2;", "let limit: u32 = run_start;"),
     ("stretch bit not cleared", "pieces", "fn sort_stretches", "lengths.set(piece as usize, len);", ""),
     ("odd piece at the end of a round dropped", "pieces", "fn merge_pieces", "count = written;", "count = written - (count % 2);"),
+    # These two still sort correctly, but too slowly.
+    ("SLOW: look for the next run one element on, no jump", "runs", "pub fn next_run", "start += long_run / 2;", "start += 1;"),
+    ("SLOW: split off 4 elements instead of half", "merge", "pub fn merge_sort_in_place", "from + size / 2;", "from + 4;"),
 ]
 
 

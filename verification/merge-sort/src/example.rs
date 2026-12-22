@@ -1,5 +1,6 @@
 //! The contract of `sort_in_place` used from verified code. This shows that
 //! `consistent` can be met and that the result says what a caller needs.
+use crate::cost::*;
 use crate::sort::*;
 use crate::spec::*;
 use core::cmp::Ordering;
@@ -48,7 +49,7 @@ pub fn sort_pairs(v: &mut Vec<(u32, u32)>)
     let n = v.len() as u32;
     let ghost before = v@;
     proof { reveal(consistent); }
-    sort_in_place(v, n, &ByKey);
+    sort_in_place(v, n, &ByKey, &mut Meter::new());
     proof {
         assert(before.subrange(0, n as int) =~= before);
         assert(v@.subrange(0, n as int) =~= v@);

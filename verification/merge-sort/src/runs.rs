@@ -1,4 +1,5 @@
 //! `module Runs` of MergeSort.mo: finding runs and straightening them.
+use crate::cost::*;
 use crate::spec::*;
 use core::cmp::Ordering;
 use vstd::prelude::*;
@@ -156,17 +157,22 @@ proof fn rev_non_increasing<T, C: Compare<T>>(c: C, s: Seq<T>)
     }
 }
 
-fn reverse<T: Copy>(array: &mut Vec<T>, from: u32, to: u32)
+fn reverse<T: Copy>(array: &mut Vec<T>, from: u32, to: u32, meter: &mut Meter)
     requires
         from + 2 <= to <= old(array).len(),
     ensures
         final(array)@ =~= reversed(old(array)@, from as int, to as int),
+        old(meter).calls() <= final(meter).calls() <= old(meter).calls(),
+        old(meter).steps() <= final(meter).steps() <= old(meter).steps() + 1 + (to - from) / 2,
 {
+    meter.tick();
     let mut left: u32 = from;
     let mut right: u32 = to - 1;
 
     while left < right
         invariant
+            meter.calls() == old(meter).calls(),
+            meter.steps() == old(meter).steps() + 1 + (left - from),
             from + 2 <= to <= array.len(),
             array.len() == old(array).len(),
             from <= left <= right + 1,
@@ -179,6 +185,7 @@ fn reverse<T: Copy>(array: &mut Vec<T>, from: u32, to: u32)
                 }),
         decreases right + 1 - left,
     {
+        meter.tick();
         let t = array[left as usize];
         array.set(left as usize, array[right as usize]);
         array.set(right as usize, t);
@@ -302,7 +309,7 @@ proof fn keys_step<T, C: Compare<T>>(c: C, r: Seq<T>, s1: Seq<T>, s2: Seq<T>, g:
     }
 }
 
-fn restore_ties<T: Copy, C: Compare<T>>(array: &mut Vec<T>, compare: &C, from: u32, to: u32)
+fn restore_ties<T: Copy, C: Compare<T>>(array: &mut Vec<T>, compare: &C, from: u32, to: u32, meter: &mut Meter)
     requires
         from < to <= old(array).len(),
         consistent::<T, C>(*compare) ==> sorted(*compare, old(array)@.subrange(from as int, to as int)),
@@ -314,7 +321,10 @@ fn restore_ties<T: Copy, C: Compare<T>>(array: &mut Vec<T>, compare: &C, from: u
             rev(old(array)@.subrange(from as int, to as int)),
         ),
         consistent::<T, C>(*compare) ==> sorted(*compare, final(array)@.subrange(from as int, to as int)),
+        old(meter).calls() <= final(meter).calls() <= old(meter).calls() + (to - from) - 1,
+        old(meter).steps() <= final(meter).steps() <= old(meter).steps() + 3 * (to - from) - 1,
 {
+    meter.tick();
     let mut group: u32 = from;
     let mut cursor: u32 = from + 1;
     let end: u32 = to;
@@ -333,6 +343,8 @@ fn restore_ties<T: Copy, C: Compare<T>>(array: &mut Vec<T>, compare: &C, from: u
 
     while cursor < end
         invariant
+            old(meter).calls() <= meter.calls() <= old(meter).calls() + (cursor - from) - 1,
+            old(meter).steps() <= meter.steps() <= old(meter).steps() + 1 + 2 * ((cursor - from) - 1) + (group - from),
             from <= group < cursor <= end == to <= array.len(),
             r == old(array)@.subrange(from as int, to as int),
             prev == r[cursor - 1 - from],
@@ -348,14 +360,15 @@ fn restore_ties<T: Copy, C: Compare<T>>(array: &mut Vec<T>, compare: &C, from: u
             },
         decreases end - cursor,
     {
+        meter.tick();
         let next = array[cursor as usize];
         let ghost (g, k) = (group - from, cursor - from);
 
-        match compare.compare(prev, next) {
+        match meter.compare(compare, prev, next) {
             Ordering::Less => {
                 let ghost before = array@;
                 if cursor - group > 1 {
-                    reverse(array, group, cursor);
+                    reverse(array, group, cursor, meter);
                 }
                 proof {
                     let d = before.subrange(from as int, group as int);
@@ -385,7 +398,7 @@ fn restore_ties<T: Copy, C: Compare<T>>(array: &mut Vec<T>, compare: &C, from: u
 
     let ghost before = array@;
     if to - group > 1 {
-        reverse(array, group, to);
+        reverse(array, group, to, meter);
     }
     proof {
         let (g, k) = (group - from, to - from);
@@ -407,6 +420,7 @@ pub fn straighten<T: Copy, C: Compare<T>>(
     from: u32,
     to: u32,
     direction: Direction,
+    meter: &mut Meter,
 )
     requires
         from < to <= old(array).len(),
@@ -420,34 +434,37 @@ pub fn straighten<T: Copy, C: Compare<T>>(
             old(array)@.subrange(from as int, to as int),
         ),
         consistent::<T, C>(*compare) ==> sorted(*compare, final(array)@.subrange(from as int, to as int)),
+        old(meter).calls() <= final(meter).calls() <= old(meter).calls() + (if direction is NonIncreasingTies { (to - from) - 1 } else { 0 }),
+        old(meter).steps() <= final(meter).steps() <= old(meter).steps() + 4 * (to - from),
 {
+    meter.tick();
     let ghost s = array@.subrange(from as int, to as int);
     match direction {
         Direction::NonDecreasing => {
             proof { rel_refl(*compare, s); }
         },
         Direction::Decreasing => {
-            reverse(array, from, to);
+            reverse(array, from, to, meter);
             proof {
                 rev_decreasing(*compare, s);
                 assert(array@.subrange(from as int, to as int) =~= rev(s));
             }
         },
         Direction::NonIncreasingTies => {
-            reverse(array, from, to);
+            reverse(array, from, to, meter);
             proof {
                 assert(array@.subrange(from as int, to as int) =~= rev(s));
                 if consistent::<T, C>(*compare) {
                     rev_non_increasing(*compare, s);
                 }
             }
-            restore_ties(array, compare, from, to);
+            restore_ties(array, compare, from, to, meter);
             assert(rev(rev(s)) =~= s);
         },
     }
 }
 
-pub fn run_length<T: Copy, C: Compare<T>>(array: &Vec<T>, compare: &C, start: u32, size: u32) -> (r: (
+pub fn run_length<T: Copy, C: Compare<T>>(array: &Vec<T>, compare: &C, start: u32, size: u32, meter: &mut Meter) -> (r: (
     u32,
     Direction,
 ))
@@ -457,7 +474,10 @@ pub fn run_length<T: Copy, C: Compare<T>>(array: &Vec<T>, compare: &C, start: u3
         1 <= r.0 <= size - start,
         r.1 is NonDecreasing || r.0 >= 2,
         is_run(*compare, array@.subrange(start as int, start + r.0), r.1),
+        old(meter).calls() <= final(meter).calls() <= old(meter).calls() + r.0,
+        old(meter).steps() <= final(meter).steps() <= old(meter).steps() + 2 * r.0 + 2,
 {
+    meter.tick();
     let end: u32 = size;
     let mut cursor: u32 = start + 1;
 
@@ -465,7 +485,7 @@ pub fn run_length<T: Copy, C: Compare<T>>(array: &Vec<T>, compare: &C, start: u3
         return (1, Direction::NonDecreasing);
     }
     let mut prev = array[cursor as usize];
-    let mut order = compare.compare(prev, array[start as usize]);
+    let mut order = meter.compare(compare, prev, array[start as usize]);
     cursor += 1;
 
     let ghost c = *compare;
@@ -473,7 +493,11 @@ pub fn run_length<T: Copy, C: Compare<T>>(array: &Vec<T>, compare: &C, start: u3
     // The elements before the last one read are all ties.
     let ghost mut flat = a.subrange(start as int, start + 1);
     while cursor < end
+        invariant_except_break
+            meter.steps() <= old(meter).steps() + 2 * (cursor - start) - 1,
         invariant
+            old(meter).calls() <= meter.calls() <= old(meter).calls() + (cursor - start) - 1,
+            old(meter).steps() <= meter.steps() <= old(meter).steps() + 2 * (cursor - start),
             start + 2 <= cursor <= end == size <= array.len(),
             c == *compare,
             a == array@,
@@ -483,6 +507,7 @@ pub fn run_length<T: Copy, C: Compare<T>>(array: &Vec<T>, compare: &C, start: u3
             c.may(prev, a[cursor - 2], order),
         decreases end - cursor,
     {
+        meter.tick();
         match order {
             Ordering::Equal => {},
             _ => break,
@@ -498,7 +523,7 @@ pub fn run_length<T: Copy, C: Compare<T>>(array: &Vec<T>, compare: &C, start: u3
             flat = flat.push(prev);
         }
         let next = array[cursor as usize];
-        order = compare.compare(next, prev);
+        order = meter.compare(compare, next, prev);
         cursor += 1;
         prev = next;
     }
@@ -520,6 +545,9 @@ pub fn run_length<T: Copy, C: Compare<T>>(array: &Vec<T>, compare: &C, start: u3
             }
 
             while cursor < end
+                invariant_except_break
+                    old(meter).calls() <= meter.calls() <= old(meter).calls() + (cursor - start) - 1,
+                    old(meter).steps() <= meter.steps() <= old(meter).steps() + 2 * (cursor - start),
                 invariant
                     start + 2 <= cursor <= end == size <= array.len(),
                     c == *compare,
@@ -530,8 +558,12 @@ pub fn run_length<T: Copy, C: Compare<T>>(array: &Vec<T>, compare: &C, start: u3
                         a.subrange(start as int, cursor as int),
                         if ties { Direction::NonIncreasingTies } else { Direction::Decreasing },
                     ),
+                ensures
+                    old(meter).calls() <= meter.calls() <= old(meter).calls() + (cursor - start),
+                    old(meter).steps() <= meter.steps() <= old(meter).steps() + 2 * (cursor - start) + 2,
                 decreases end - cursor,
             {
+                meter.tick();
                 let next = array[cursor as usize];
                 let ghost s = a.subrange(start as int, cursor as int);
                 proof {
@@ -542,7 +574,7 @@ pub fn run_length<T: Copy, C: Compare<T>>(array: &Vec<T>, compare: &C, start: u3
                     }
                 }
 
-                match compare.compare(next, prev) {
+                match meter.compare(compare, next, prev) {
                     Ordering::Less => {
                         proof {
                             if consistent::<T, C>(c) {
@@ -579,14 +611,21 @@ pub fn run_length<T: Copy, C: Compare<T>>(array: &Vec<T>, compare: &C, start: u3
                 }
             }
             while cursor < end
+                invariant_except_break
+                    old(meter).calls() <= meter.calls() <= old(meter).calls() + (cursor - start) - 1,
+                    old(meter).steps() <= meter.steps() <= old(meter).steps() + 2 * (cursor - start),
                 invariant
                     start + 2 <= cursor <= end == size <= array.len(),
                     c == *compare,
                     a == array@,
                     prev == a[cursor - 1],
                     is_run(c, a.subrange(start as int, cursor as int), Direction::NonDecreasing),
+                ensures
+                    old(meter).calls() <= meter.calls() <= old(meter).calls() + (cursor - start),
+                    old(meter).steps() <= meter.steps() <= old(meter).steps() + 2 * (cursor - start) + 2,
                 decreases end - cursor,
             {
+                meter.tick();
                 let next = array[cursor as usize];
                 let ghost s = a.subrange(start as int, cursor as int);
                 proof {
@@ -594,7 +633,7 @@ pub fn run_length<T: Copy, C: Compare<T>>(array: &Vec<T>, compare: &C, start: u3
                     assert(s.push(next) =~= a.subrange(start as int, cursor + 1));
                 }
 
-                match compare.compare(next, prev) {
+                match meter.compare(compare, next, prev) {
                     Ordering::Less => break,
                     _ => {
                         proof {
@@ -621,9 +660,10 @@ pub fn next_run<T: Copy, C: Compare<T>>(
     from: u32,
     first_len: u32,
     first_direction: Direction,
+    meter: &mut Meter,
 ) -> (r: (u32, u32))
     requires
-        2 <= long_run <= size <= old(array).len(),
+        9 <= long_run <= size <= old(array).len(),
         size < 0x8000_0000,
         from + first_len <= size,
         first_direction is NonDecreasing || first_len >= 2,
@@ -641,14 +681,24 @@ pub fn next_run<T: Copy, C: Compare<T>>(
             old(array)@.subrange(r.0 as int, r.0 + r.1),
         ),
         consistent::<T, C>(*compare) ==> sorted(*compare, final(array)@.subrange(r.0 as int, r.0 + r.1)),
+        // The cost is linear in how far the look gets. The run that was already
+        // measured is paid for by the caller.
+        old(meter).calls() <= final(meter).calls(),
+        final(meter).calls() + first_len <= old(meter).calls() + 3 * (r.0 - from) + 2 * r.1,
+        old(meter).steps() <= final(meter).steps() <= old(meter).steps() + 7 * (r.0 + r.1 - from) + 2,
 {
+    meter.tick();
     let mut start: u32 = from;
     let mut len: u32 = first_len;
     let mut direction: Direction = first_direction;
 
     loop
         invariant
-            2 <= long_run <= size <= array.len(),
+            old(meter).calls() <= meter.calls(),
+            meter.calls() + first_len <= old(meter).calls() + 3 * (start - from) + len,
+            old(meter).steps() <= meter.steps() <= old(meter).steps() + 7 * (start - from) + (if len == 0 { 1 } else { 2 * len + 4 }),
+            len == 0 ==> start == from && first_len == 0,
+            9 <= long_run <= size <= array.len(),
             size < 0x8000_0000,
             from <= start,
             start + len <= size,
@@ -659,8 +709,9 @@ pub fn next_run<T: Copy, C: Compare<T>>(
         // step without a measured run.
         decreases size - start, (if len == 0 { 1int } else { 0int }),
     {
+        meter.tick();
         if len >= long_run {
-            straighten(array, compare, start, start + len, direction);
+            straighten(array, compare, start, start + len, direction, meter);
             return (start, len);
         }
         if len > long_run / 2 {
@@ -673,12 +724,20 @@ pub fn next_run<T: Copy, C: Compare<T>>(
                     let last = array[(start - 1) as usize];
                     start -= 1;
 
+                    let ghost (top, calls, steps) = (start as int, meter.calls(), meter.steps());
                     while start > limit
+                        invariant_except_break
+                            meter.calls() <= calls + (top - start),
+                            meter.steps() <= steps + 2 * (top - start),
                         invariant
+                            limit <= start <= top,
+                            calls <= meter.calls() <= calls + (top - start) + 1,
+                            steps <= meter.steps() <= steps + 2 * (top - start) + 2,
                             limit <= start < size <= array.len(),
                         decreases start,
                     {
-                        match compare.compare(array[(start - 1) as usize], last) {
+                        meter.tick();
+                        match meter.compare(compare, array[(start - 1) as usize], last) {
                             Ordering::Equal => start -= 1,
                             _ => break,
                         }
@@ -693,7 +752,7 @@ pub fn next_run<T: Copy, C: Compare<T>>(
             proof { rel_refl(*compare, array@.subrange(size as int, size as int)); }
             return (size, 0);
         }
-        let (next_len, next_direction) = run_length(array, compare, start, size);
+        let (next_len, next_direction) = run_length(array, compare, start, size, meter);
         len = next_len;
         direction = next_direction;
     }

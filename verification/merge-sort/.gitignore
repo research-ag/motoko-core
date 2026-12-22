@@ -1,4 +1,5 @@
 /tools
 /out
 *.wasm
-/main
+*.gen.mo
+__pycache__

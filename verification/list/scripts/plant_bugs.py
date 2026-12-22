@@ -29,7 +29,7 @@ BUGS = [
     ("removeLast: slot not cleared", "list", "pub fn remove_last", "self.blocks[b][e] = None;", ""),
     ("removeLast: index block never shrunk", "list", "pub fn remove_last", "self.shrink_index_block_if_needed(meter);", ""),
     ("shrinks to the smallest fitting length", "list", "fn shrink_index_block_if_needed", "let new_length = new_index_block_length(block_index);", "let new_length = block_index as u64;"),
-    # These answer correctly, but waste memory.
+    # These waste memory. The fourth also breaks the layout.
     ("MEMORY: a second spare block kept at the end", "list", "pub fn remove_last", "if block_index + 2 <", "if block_index + 3 <"),
     ("MEMORY: index block grown twice as far", "list", "fn grow_index_block_if_needed", "new_index_block_length(self.block_index as u32) as usize", "2 * new_index_block_length(self.block_index as u32) as usize"),
     ("MEMORY: index block shrunk too late", "list", "fn shrink_index_block_if_needed", "if new_length < self", "if 2 * new_length < self"),

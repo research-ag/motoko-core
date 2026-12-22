@@ -228,6 +228,7 @@ proof fn group_step<T, C: Compare<T>>(c: C, r: Seq<T>, d: Seq<T>, g: int, k: int
 }
 
 /// `s` and `r` tie at every position, so one is sorted if the other is.
+#[verifier::opaque]
 pub open spec fn same_keys<T, C: Compare<T>>(c: C, s: Seq<T>, r: Seq<T>, n: int) -> bool {
     forall|i: int| 0 <= i < n ==> eqv(c, #[trigger] s[i], r[i])
 }
@@ -241,6 +242,7 @@ proof fn same_keys_sorted<T, C: Compare<T>>(c: C, s: Seq<T>, r: Seq<T>)
     ensures
         sorted(c, s),
 {
+    reveal(same_keys);
     assert forall|i: int, j: int| 0 <= i < j < s.len() implies #[trigger] c.le(s[i], s[j]) by {
         assert(eqv(c, s[i], r[i]) && eqv(c, s[j], r[j]));
         assert(c.le(r[i], r[j]));
@@ -274,6 +276,32 @@ proof fn group_keys<T, C: Compare<T>>(c: C, r: Seq<T>, g: int, k: int)
     }
 }
 
+/// Turning the group [g, k) back keeps the keys of all of [0, k).
+proof fn keys_step<T, C: Compare<T>>(c: C, r: Seq<T>, s1: Seq<T>, s2: Seq<T>, g: int, k: int)
+    requires
+        consistent::<T, C>(c),
+        0 <= g < k <= r.len(),
+        s1.len() == r.len(),
+        s2.len() == r.len(),
+        sorted(c, r),
+        forall|i: int| g <= i < k ==> c.le(#[trigger] r[i], r[g]),
+        same_keys(c, s1, r, g),
+        forall|i: int| 0 <= i < g ==> #[trigger] s2[i] == s1[i],
+        forall|i: int| g <= i < k ==> #[trigger] s2[i] == r[g + k - 1 - i],
+    ensures
+        same_keys(c, s2, r, k),
+{
+    reveal(same_keys);
+    group_keys(c, r, g, k);
+    assert forall|i: int| 0 <= i < k implies eqv(c, #[trigger] s2[i], r[i]) by {
+        if i < g {
+            assert(eqv(c, s1[i], r[i]));
+        } else {
+            assert(eqv(c, r[g + k - 1 - i], r[i]));
+        }
+    }
+}
+
 fn restore_ties<T: Copy, C: Compare<T>>(array: &mut Vec<T>, compare: &C, from: u32, to: u32)
     requires
         from < to <= old(array).len(),
@@ -297,6 +325,7 @@ fn restore_ties<T: Copy, C: Compare<T>>(array: &mut Vec<T>, compare: &C, from: u
         let d = array@.subrange(from as int, from as int);
         assert(d =~= rev(r.subrange(0, 0)));
         rel_refl(*compare, d);
+        reveal(same_keys);
         if consistent::<T, C>(*compare) {
             total(*compare, r[0], r[0]);
         }
@@ -333,15 +362,9 @@ fn restore_ties<T: Copy, C: Compare<T>>(array: &mut Vec<T>, compare: &C, from: u
                     group_step(*compare, r, d, g, k);
                     assert(array@.subrange(from as int, cursor as int) =~= d + rev(r.subrange(g, k)));
                     if consistent::<T, C>(*compare) {
-                        group_keys(*compare, r, g, k);
-                        let s = array@.subrange(from as int, to as int);
-                        assert forall|i: int| 0 <= i < k implies eqv(*compare, #[trigger] s[i], r[i]) by {
-                            if i < g {
-                                assert(s[i] == before.subrange(from as int, to as int)[i]);
-                            } else {
-                                assert(s[i] == r[g + k - 1 - i]);
-                            }
-                        }
+                        let s1 = before.subrange(from as int, to as int);
+                        let s2 = array@.subrange(from as int, to as int);
+                        keys_step(*compare, r, s1, s2, g, k);
                         total(*compare, r[k], r[k]);
                     }
                 }
@@ -372,14 +395,7 @@ fn restore_ties<T: Copy, C: Compare<T>>(array: &mut Vec<T>, compare: &C, from: u
         assert(s =~= d + rev(r.subrange(g, k)));
         assert(r.subrange(0, k) =~= r);
         if consistent::<T, C>(*compare) {
-            group_keys(*compare, r, g, k);
-            assert forall|i: int| 0 <= i < k implies eqv(*compare, #[trigger] s[i], r[i]) by {
-                if i < g {
-                    assert(s[i] == before.subrange(from as int, to as int)[i]);
-                } else {
-                    assert(s[i] == r[g + k - 1 - i]);
-                }
-            }
+            keys_step(*compare, r, before.subrange(from as int, to as int), s, g, k);
             same_keys_sorted(*compare, s, r);
         }
     }

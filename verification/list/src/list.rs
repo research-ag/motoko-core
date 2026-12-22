@@ -48,7 +48,7 @@ impl<T> List<T> {
     }
 
     /// A slot holds an element exactly when it is before the insertion point.
-    pub open spec fn slots(&self) -> bool {
+    pub open spec fn filled(&self) -> bool {
         forall|i: int, j: int|
             0 <= i < self.blocks.len() && 0 <= j < self.blocks@[i].len() ==> ((
             #[trigger] self.blocks@[i]@[j]) is Some <==> i < self.block_index || (i == self.block_index && j
@@ -57,7 +57,7 @@ impl<T> List<T> {
 
     /// The validity condition. Every method keeps it.
     pub open spec fn wf(&self) -> bool {
-        self.shape() && self.slots()
+        self.shape() && self.filled()
     }
 
     /// The last data block that is allocated.
@@ -148,12 +148,120 @@ impl<T> List<T> {
         }
     }
 
+    /// The end of `add`: `self` is `ready` with `x` in the slot at the insertion
+    /// point, and with the insertion point moved on.
+    proof fn appended(&self, ready: Self, x: T)
+        requires
+            ready.wf(),
+            ready.len() < MAX_SIZE,
+            ready.block_index < ready.blocks.len(),
+            ready.blocks@[ready.block_index as int].len() > 0,
+            self.blocks.len() == ready.blocks.len(),
+            forall|k: int|
+                0 <= k < ready.blocks.len() && k != ready.block_index ==> #[trigger] self.blocks@[k]
+                    == ready.blocks@[k],
+            self.blocks@[ready.block_index as int]@ == ready.blocks@[ready.block_index as int]@.update(
+                ready.element_index as int,
+                Some(x),
+            ),
+            if ready.element_index + 1 == cap(ready.block_index as int) {
+                self.block_index == ready.block_index + 1 && self.element_index == 0
+            } else {
+                self.block_index == ready.block_index && self.element_index == ready.element_index + 1
+            },
+        ensures
+            self.wf(),
+            self@ =~= ready@.push(x),
+            self.savings() <= ready.savings() + 16,
+    {
+        let b = ready.block_index as int;
+        let n = ready.len();
+        cap_step(b);
+        cap_step(b + 1);
+        cap_range(b);
+        cap_range(b + 1);
+        assert(self.len() == n + 1);
+        saved_add(ready.blocks.len() as int, b, self.block_index as int, ready.top(), n);
+        assert(self.blocks@[b].len() == cap(b));
+        assert(self.shape());
+        assert(self.filled());
+        assert(self.top() == ready.top());
+        place_unique(n, b, ready.element_index as int);
+        assert forall|i: int| #![auto] 0 <= i < n + 1 implies self@[i] == ready@.push(x)[i] by {
+            self.element_at(i);
+            place_is(i);
+            if i < n {
+                ready.element_at(i);
+            }
+        }
+    }
+
+    /// The slots of the first `k` data blocks, as they are.
+    pub open spec fn data_slots(&self, k: int) -> int
+        decreases k,
+    {
+        if k <= 0 { 0 } else { self.data_slots(k - 1) + self.blocks@[k - 1].len() }
+    }
+
+    /// The memory a List holds is `slots()` words and the headers of `arrays()`
+    /// arrays: the index block and what its slots point to. Some slots can
+    /// point to the same empty array; here it counts each time.
+    pub open spec fn slots(&self) -> int {
+        self.blocks.len() + self.data_slots(self.blocks.len() as int)
+    }
+
+    pub open spec fn arrays(&self) -> int {
+        1 + self.blocks.len()
+    }
+
+    proof fn data_slots_are(&self, k: int)
+        requires
+            self.wf(),
+            1 <= k <= self.blocks.len(),
+        ensures
+            self.data_slots(k) == start(if k <= self.top() + 1 { k } else { self.top() + 1 }),
+        decreases k,
+    {
+        if k == 1 {
+            first_block();
+            assert(self.data_slots(0) == 0);
+            assert(self.data_slots(1) == self.data_slots(0) + self.blocks@[0].len());
+        } else {
+            self.data_slots_are(k - 1);
+            cap_step(k - 1);
+            assert(self.blocks@[k - 1].len() == if k - 1 <= self.top() { cap(k - 1) } else { 0 });
+        }
+    }
+
+    /// The waste: everything beyond the slots of the elements. `r` is the
+    /// square root of the size, rounded up.
+    pub proof fn waste(&self, r: int)
+        requires
+            self.wf(),
+            r >= 0,
+            self@.len() <= r * r,
+        ensures
+            3 * (self.slots() - self@.len()) <= 10 * self.block_index + 5,
+            self.arrays() <= 2 * self.block_index + 2,
+            self.slots() <= self@.len() + 8 * r + 5,
+            self.arrays() <= 5 * r + 4,
+            5 * self.block_index <= 11 * r + 5,
+    {
+        let b = self.block_index as int;
+        cap_step(b);
+        cap_step(b + 1);
+        cap_range(b);
+        self.data_slots_are(self.blocks.len() as int);
+        self.small_index();
+        root_bound(b, self@.len() as int, r);
+    }
+
     /// The data blocks are O(sqrt(n)) in number, and so is the index block.
     pub proof fn small_index(&self)
         requires
             self.wf(),
         ensures
-            self.block_index * self.block_index <= 18 * self@.len() + 9,
+            2 * (self.block_index * self.block_index) <= 9 * self@.len() + 2,
             self.blocks.len() <= 2 * self.block_index + 1,
             cap(self.block_index as int) <= self.block_index,
     {
@@ -169,6 +277,8 @@ impl<T: Copy> List<T> {
             r@ =~= Seq::<T>::empty(),
             r.savings() <= 5,
             final(meter).steps() == old(meter).steps() + 2,
+            final(meter).slots() == old(meter).slots() + 1,
+            final(meter).arrays() == old(meter).arrays() + 2,
     {
         meter.tick();
         let blocks = meter.new_index_block(1);
@@ -185,6 +295,8 @@ impl<T: Copy> List<T> {
             final(self)@ =~= Seq::<T>::empty(),
             final(self).savings() <= 5,
             final(meter).steps() == old(meter).steps() + 2,
+            final(meter).slots() == old(meter).slots() + 1,
+            final(meter).arrays() == old(meter).arrays() + 2,
     {
         meter.tick();
         self.blocks = meter.new_index_block(1);
@@ -202,6 +314,7 @@ impl<T: Copy> List<T> {
         ensures
             r == self@.len(),
             final(meter).steps() == old(meter).steps() + 1,
+            final(meter).same_memory(*old(meter)),
     {
         meter.tick();
         proof { cap_step(self.block_index as int); }
@@ -214,6 +327,7 @@ impl<T: Copy> List<T> {
         ensures
             r == (self@.len() == 0),
             final(meter).steps() == old(meter).steps() + 1,
+            final(meter).same_memory(*old(meter)),
     {
         meter.tick();
         proof {
@@ -230,6 +344,7 @@ impl<T: Copy> List<T> {
         ensures
             r == (if index < self@.len() { Some(self@[index as int]) } else { None }),
             final(meter).steps() == old(meter).steps() + 1,
+            final(meter).same_memory(*old(meter)),
     {
         meter.tick();
         proof { cap_step(self.block_index as int); }
@@ -288,6 +403,7 @@ impl<T: Copy> List<T> {
             index < self@.len() ==> r == Ok::<T, Trap>(self@[index as int]),
             index >= self@.len() ==> r is Err,
             final(meter).steps() == old(meter).steps() + 1,
+            final(meter).same_memory(*old(meter)),
     {
         meter.tick();
         proof { cap_step(self.block_index as int); }
@@ -337,6 +453,7 @@ impl<T: Copy> List<T> {
             index < old(self)@.len() ==> r is Ok && final(self)@ =~= old(self)@.update(index as int, value),
             index >= old(self)@.len() ==> r is Err && final(self)@ == old(self)@,
             final(meter).steps() == old(meter).steps() + 1,
+            final(meter).same_memory(*old(meter)),
     {
         meter.tick();
         proof { cap_step(self.block_index as int); }
@@ -395,6 +512,7 @@ impl<T: Copy> List<T> {
         ensures
             r == (if self@.len() > 0 { Some(self@[0]) } else { None }),
             final(meter).steps() == old(meter).steps() + 1,
+            final(meter).same_memory(*old(meter)),
     {
         meter.tick();
         proof {
@@ -413,6 +531,7 @@ impl<T: Copy> List<T> {
         ensures
             r == (if self@.len() > 0 { Some(self@.last()) } else { None }),
             final(meter).steps() == old(meter).steps() + 1,
+            final(meter).same_memory(*old(meter)),
     {
         meter.tick();
         let e = self.element_index;
@@ -449,6 +568,7 @@ impl<T: Copy> List<T> {
         ensures
             r == cap(block_index as int),
             final(meter).steps() == old(meter).steps() + 1,
+            final(meter).same_memory(*old(meter)),
     {
         meter.tick();
         block_capacity(block_index as u32) as u64
@@ -465,13 +585,15 @@ impl<T: Copy> List<T> {
             final(self).element_index == old(self).element_index,
             final(self).block_index < final(self).blocks.len(),
             old(self).block_index < old(self).blocks.len() ==> final(self).blocks == old(self).blocks
-                && final(meter).steps() == old(meter).steps() + 1,
+                && final(meter).steps() == old(meter).steps() + 1 && final(meter).same_memory(*old(meter)),
             old(self).block_index == old(self).blocks.len() ==> {
                 &&& final(self).blocks.len() == next(old(self).blocks.len() as int)
                 &&& final(self).blocks@[old(self).block_index as int].len() == 0
                 &&& final(self).top() == old(self).top()
                 &&& final(meter).steps() == old(meter).steps() + 1 + final(self).blocks.len()
                     + old(self).blocks.len()
+                &&& final(meter).slots() == old(meter).slots() + final(self).blocks.len()
+                &&& final(meter).arrays() == old(meter).arrays() + 2
             },
     {
         meter.tick();
@@ -495,6 +617,8 @@ impl<T: Copy> List<T> {
                     forall|k: int| i <= k < n ==> #[trigger] self.blocks@[k] == before.blocks@[k],
                     forall|k: int| i <= k < new_blocks.len() ==> (#[trigger] new_blocks@[k]).len() == 0,
                     meter.steps() == old(meter).steps() + 1 + new_blocks.len() + i,
+                    meter.slots() == old(meter).slots() + new_blocks.len(),
+                    meter.arrays() == old(meter).arrays() + 2,
                 decreases n - i,
             {
                 meter.tick();
@@ -505,7 +629,7 @@ impl<T: Copy> List<T> {
             proof {
                 next_facts(n as int);
                 assert(self.shape());
-                assert(self.slots());
+                assert(self.filled());
                 self.same_view(&before);
             }
         }
@@ -522,6 +646,10 @@ impl<T: Copy> List<T> {
             // On average a constant number of steps, at worst O(sqrt(n)).
             final(meter).steps() + final(self).savings() <= old(meter).steps() + old(self).savings() + 25,
             final(meter).steps() <= old(meter).steps() + 4 * old(self).block_index + 3,
+            // Never more new slots than steps, so also O(1) on average.
+            final(meter).slots() - old(meter).slots() <= final(meter).steps() - old(meter).steps(),
+            final(meter).slots() <= old(meter).slots() + 3 * old(self).block_index,
+            final(meter).arrays() <= old(meter).arrays() + 3,
     {
         meter.tick();
         let ghost before = *self;
@@ -551,7 +679,7 @@ impl<T: Copy> List<T> {
             }
             proof {
                 assert(self.shape());
-                assert(self.slots());
+                assert(self.filled());
                 self.same_view(&grown);
             }
         }
@@ -565,28 +693,7 @@ impl<T: Copy> List<T> {
             self.block_index += 1;
         }
         self.element_index = element_index;
-        proof {
-            let n = ready.len();
-            cap_step(b + 1);
-            assert(self.len() == n + 1);
-            saved_add(ready.blocks.len() as int, b as int, self.block_index as int, ready.top(), n);
-            if self.block_index > MAX_BLOCK {
-                start_mono(MAX_BLOCK + 1, self.block_index as int);
-                cap_step(MAX_BLOCK);
-            }
-            assert(self.shape());
-            assert(self.slots());
-            assert(self.top() == ready.top());
-            place_unique(n, b as int, ready.element_index as int);
-            assert forall|i: int| #![auto] 0 <= i < n + 1 implies self@[i] == before@.push(element)[i] by {
-                self.element_at(i);
-                place_is(i);
-                if i < n {
-                    ready.element_at(i);
-                    assert(ready@[i] == before@[i]);
-                }
-            }
-        }
+        proof { self.appended(ready, element); }
     }
 
     fn shrink_index_block_if_needed(&mut self, meter: &mut Meter)
@@ -599,7 +706,8 @@ impl<T: Copy> List<T> {
             final(self).block_index == old(self).block_index,
             final(self).element_index == old(self).element_index,
             final(self).blocks.len() / 2 <= old(self).block_index - 1,
-            final(self).blocks == old(self).blocks && final(meter).steps() == old(meter).steps() + 1 || {
+            final(self).blocks == old(self).blocks && final(meter).steps() == old(meter).steps() + 1
+                && final(meter).same_memory(*old(meter)) || {
                 &&& old(self).blocks.len() == 2 * old(self).block_index
                 &&& final(self).blocks.len() == next(old(self).block_index as int)
                 &&& ladder(old(self).block_index as int)
@@ -610,6 +718,8 @@ impl<T: Copy> List<T> {
                         self,
                     ).blocks@[k]
                 &&& final(meter).steps() == old(meter).steps() + 1 + 2 * final(self).blocks.len()
+                &&& final(meter).slots() == old(meter).slots() + final(self).blocks.len()
+                &&& final(meter).arrays() == old(meter).arrays() + 2
             },
     {
         meter.tick();
@@ -653,6 +763,8 @@ impl<T: Copy> List<T> {
                         forall|k: int| 0 <= k < i ==> #[trigger] new_blocks@[k] == before.blocks@[k],
                         forall|k: int| i <= k < n ==> #[trigger] self.blocks@[k] == before.blocks@[k],
                         meter.steps() == old(meter).steps() + 1 + n + i,
+                        meter.slots() == old(meter).slots() + n,
+                        meter.arrays() == old(meter).arrays() + 2,
                     decreases n - i,
                 {
                     meter.tick();
@@ -662,7 +774,7 @@ impl<T: Copy> List<T> {
                 self.blocks = new_blocks;
                 proof {
                     assert(self.shape());
-                    assert(self.slots());
+                    assert(self.filled());
                     self.same_view(&before);
                 }
             }
@@ -678,6 +790,10 @@ impl<T: Copy> List<T> {
             old(self)@.len() > 0 ==> r == Some(old(self)@.last()) && final(self)@ =~= old(self)@.drop_last(),
             final(meter).steps() + final(self).savings() <= old(meter).steps() + old(self).savings() + 20,
             final(meter).steps() <= old(meter).steps() + 3 * old(self).block_index + 2,
+            // Never more new slots than steps, so also O(1) on average.
+            final(meter).slots() - old(meter).slots() <= final(meter).steps() - old(meter).steps(),
+            2 * (final(meter).slots() - old(meter).slots()) <= 3 * old(self).block_index,
+            final(meter).arrays() <= old(meter).arrays() + 3,
     {
         meter.tick();
         let ghost before = *self;
@@ -710,7 +826,7 @@ impl<T: Copy> List<T> {
             element_index = self.blocks[block_index as usize].len() as u64;
 
             if block_index + 2 < self.blocks.len() as u64 {
-                self.blocks[(block_index + 2) as usize] = Vec::new();
+                self.blocks[(block_index + 2) as usize] = meter.new_empty_block();
             }
             self.block_index = block_index;
             proof {
@@ -745,7 +861,7 @@ impl<T: Copy> List<T> {
             place_unique(n - 1, b as int, e as int);
             before.element_at(n - 1);
             assert(self.shape());
-            assert(self.slots());
+            assert(self.filled());
             assert forall|i: int| #![auto] 0 <= i < n - 1 implies self@[i] == before@.drop_last()[i] by {
                 self.element_at(i);
                 before.element_at(i);

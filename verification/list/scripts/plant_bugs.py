@@ -25,10 +25,16 @@ BUGS = [
     ("add: next block one element too late", "list", "pub fn add", "if element_index == self.blocks[b].len() as u64 {", "if element_index > self.blocks[b].len() as u64 {"),
     ("growing copies one block too few", "list", "fn grow_index_block_if_needed", "while i < n", "while i + 1 < n"),
     ("removeLast: spare block freed too early", "list", "pub fn remove_last", "self.blocks[(block_index + 2) as usize]", "self.blocks[(block_index + 1) as usize]"),
-    ("removeLast: spare block never freed", "list", "pub fn remove_last", "self.blocks[(block_index + 2) as usize] = Vec::new();", ""),
+    ("removeLast: spare block never freed", "list", "pub fn remove_last", "self.blocks[(block_index + 2) as usize] = meter.new_empty_block();", ""),
     ("removeLast: slot not cleared", "list", "pub fn remove_last", "self.blocks[b][e] = None;", ""),
     ("removeLast: index block never shrunk", "list", "pub fn remove_last", "self.shrink_index_block_if_needed(meter);", ""),
     ("shrinks to the smallest fitting length", "list", "fn shrink_index_block_if_needed", "let new_length = new_index_block_length(block_index);", "let new_length = block_index as u64;"),
+    # These answer correctly, but waste memory.
+    ("MEMORY: a second spare block kept at the end", "list", "pub fn remove_last", "if block_index + 2 <", "if block_index + 3 <"),
+    ("MEMORY: index block grown twice as far", "list", "fn grow_index_block_if_needed", "new_index_block_length(self.block_index as u32) as usize", "2 * new_index_block_length(self.block_index as u32) as usize"),
+    ("MEMORY: index block shrunk too late", "list", "fn shrink_index_block_if_needed", "if new_length < self", "if 2 * new_length < self"),
+    ("MEMORY: data blocks twice as large", "list", "pub fn add", "new_data_block(capacity as usize)", "new_data_block(2 * capacity as usize)"),
+    ("MEMORY: put allocates", "list", "pub fn put", "let i = index;", "let i = index; let _unused = meter.new_data_block::<T>(1);"),
     ("last: previous block not used", "list", "pub fn last", "let b = self.block_index - 1;", "let b = self.block_index;"),
 ]
 

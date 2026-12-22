@@ -1,4 +1,5 @@
-//! Runs calls on Lists and prints hashes of the answers and of the layout.
+//! Runs calls on Lists and prints hashes of the answers, of the memory each call
+//! allocates and of the layout.
 //! compare/Trace.mo.template does the same with the original List.mo; the two
 //! outputs must be equal. Keep the two files the same.
 use crate::bits::*;
@@ -27,6 +28,7 @@ struct Test {
     hash: u64,
     calls: u32,
     most: u64,
+    bytes: u64,
 }
 
 impl Test {
@@ -58,13 +60,22 @@ impl Test {
     }
 
     fn call(&mut self, c: Call<u32>) {
+        let before = self.meter.allocated();
         let a = call(&mut self.list, c, &mut self.meter);
+        let after = self.meter.allocated();
         match a {
             Answer::Done => {}
             Answer::Trapped => panic!("trap"),
             Answer::Number(n) => self.mix(n),
             Answer::Bool(b) => self.mix(b as u64),
             Answer::Element(x) => self.element(x),
+        }
+        // An array of n slots takes n + 3 words in Motoko. An index from 2^61 on
+        // is itself an object in the heap there, so those calls are left out.
+        if !matches!(c, Call::Get(i) if i >= 1 << 61) {
+            let bytes = 8 * (after.0 - before.0 + 3 * (after.1 - before.1));
+            self.mix(bytes);
+            self.bytes += bytes;
         }
         self.calls += 1;
         self.layout(self.calls % 64 == 0);
@@ -100,14 +111,14 @@ impl Test {
 
     fn line(&mut self, name: &str, a: u64) {
         self.layout(true);
-        println!("{name} {a}: calls={} most={} hash={}", self.calls, self.most, self.hash);
+        println!("{name} {a}: calls={} most={} bytes={} hash={}", self.calls, self.most, self.bytes, self.hash);
     }
 }
 
 fn new_test(seed: u32) -> Test {
     let mut meter = Meter::new();
     let list = List::empty(&mut meter);
-    Test { list, meter, rng: Rng(seed.wrapping_mul(2654435761) | 1), hash: 0, calls: 0, most: 0 }
+    Test { list, meter, rng: Rng(seed.wrapping_mul(2654435761) | 1), hash: 0, calls: 0, most: 0, bytes: 0 }
 }
 
 /// Go to size `n`, back and forth around it, and down to 0 again.

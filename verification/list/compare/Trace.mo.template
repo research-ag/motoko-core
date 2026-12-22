@@ -48,7 +48,23 @@ class Test(seed : Nat32) {
     };
   };
 
+  // Bytes allocated by the program so far, and by the last call of the List.
+  var from = 0;
+  var bytes = 0;
+  func start() { from := Prim.rts_total_allocation() };
+  func stop() {
+    let n = Prim.rts_total_allocation() - from : Nat;
+    used := n;
+  };
+  var used = 0;
+
   func called() {
+    mix(n64(used));
+    bytes += used;
+    calledBig();
+  };
+
+  func calledBig() {
     calls += 1;
     layout(calls % 64 == 0);
     let n = List.size(list);
@@ -57,23 +73,55 @@ class Test(seed : Nat32) {
 
   public func add() {
     let x = rng.next();
+    start();
     List.add(list, x);
+    stop();
     called();
   };
-  public func removeLast() { element(List.removeLast(list)); called() };
-  public func clear() { List.clear(list); called() };
-  func get(i : Nat) { element(List.get(list, i)); called() };
-  func at(i : Nat) { element(?List.at(list, i)); called() };
+  public func removeLast() {
+    start();
+    let x = List.removeLast(list);
+    stop();
+    element(x);
+    called();
+  };
+  public func clear() { start(); List.clear(list); stop(); called() };
+  func get(i : Nat) {
+    start();
+    let x = List.get(list, i);
+    stop();
+    element(x);
+    if (i < 2 ** 61) called() else calledBig();
+  };
+  func at(i : Nat) {
+    start();
+    let x = List.at(list, i);
+    stop();
+    element(?x);
+    called();
+  };
 
   public func look() {
     let n = List.size(list);
-    mix(n64(List.size(list)));
+    start();
+    let size = List.size(list);
+    stop();
+    mix(n64(size));
     called();
-    mix(if (List.isEmpty(list)) 1 else 0);
+    start();
+    let isEmpty = List.isEmpty(list);
+    stop();
+    mix(if isEmpty 1 else 0);
     called();
-    element(List.first(list));
+    start();
+    let first = List.first(list);
+    stop();
+    element(first);
     called();
-    element(List.last(list));
+    start();
+    let last = List.last(list);
+    stop();
+    element(last);
     called();
     let i = Prim.nat32ToNat(rng.below(Prim.natToNat32(n) + 3));
     get(i);
@@ -85,7 +133,9 @@ class Test(seed : Nat32) {
       at(i);
       at(n - 1);
       let x = rng.next();
+      start();
       List.put(list, i, x);
+      stop();
       called();
       at(i);
     };
@@ -93,7 +143,7 @@ class Test(seed : Nat32) {
 
   public func line(name : Text, a : Nat) {
     layout(true);
-    Prim.debugPrint(name # " " # debug_show a # ": calls=" # debug_show (Prim.nat32ToNat(calls)) # " most=" # debug_show most # " hash=" # debug_show (Prim.nat64ToNat(hash)));
+    Prim.debugPrint(name # " " # debug_show a # ": calls=" # debug_show (Prim.nat32ToNat(calls)) # " most=" # debug_show most # " bytes=" # debug_show bytes # " hash=" # debug_show (Prim.nat64ToNat(hash)));
   };
 };
 

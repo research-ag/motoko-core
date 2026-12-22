@@ -14,9 +14,8 @@ bad, count = [], {"fn": 0, "loop": 0}
 text = read("list")
 line = lambda i: f"list.rs:{text.count(chr(10), 0, i) + 1}"
 for m in re.finditer(r"vec!|Vec::|Meter::new|\bfor \w+ in|(?<!@)\.(?:clone|extend\w*|push|insert|remove|resize|truncate|drain|append|to_vec|iter\w*)\(", text):
-    # `x@.push(..)` is a specification, not code. `Vec::new()` is Motoko's `[var]`: an empty array, a fixed amount of work.
-    if text[m.start():m.start() + 10] != "Vec::new()":
-        bad.append(f"{line(m.start())}: {m[0]} not through the meter")
+    # `x@.push(..)` is a specification, not code.
+    bad.append(f"{line(m.start())}: {m[0]} not through the meter")
 for m in re.finditer(r"^    (?:pub )?fn (\w+)|^ +(while|loop)\b", text, re.M):
     # The body: the first `{` alone on its line after the contract.
     body = re.compile(r"\n *\{\n", re.M).search(text, m.end())

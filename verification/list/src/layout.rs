@@ -197,7 +197,7 @@ pub proof fn sqrt_bound(b: int)
     requires
         b >= 1,
     ensures
-        b * b <= 18 * start(b) + 9,
+        2 * (b * b) <= 9 * start(b) + 2,
 {
     reveal(start);
     let c = cap(b);
@@ -207,7 +207,7 @@ pub proof fn sqrt_bound(b: int)
         assert(c == 1);
         assert(b == 1 || b == 2);
     } else {
-        assert(b * b <= 18 * (b * c - c * c)) by (nonlinear_arith)
+        assert(2 * (b * b) <= 9 * (b * c - c * c)) by (nonlinear_arith)
             requires
                 3 * c <= 2 * b,
                 b < 3 * c,
@@ -223,6 +223,26 @@ pub proof fn first_block()
         start(2) == 1,
 {
     reveal(start);
+}
+
+/// The same with `r`, the square root of the size rounded up.
+pub proof fn root_bound(b: int, len: int, r: int)
+    requires
+        b >= 1,
+        2 * (b * b) <= 9 * len + 2,
+        r >= 0,
+        len <= r * r,
+    ensures
+        5 * b <= 11 * r + 5,
+{
+    if 5 * b >= 11 * r + 6 {
+        assert(25 * (b * b) >= 121 * (r * r) + 132 * r + 36) by (nonlinear_arith)
+            requires
+                5 * b >= 11 * r + 6,
+                r >= 0,
+        ;
+        assert(r * r >= 0) by (nonlinear_arith);
+    }
 }
 
 /// The largest block index stands for the largest size.

@@ -12,7 +12,7 @@ part() {
   "${MAIN:-out/main}" "$1" > "out/rust$1.txt" 2>&1 || { tail -3 "out/rust$1.txt"; echo "part $1: RUST FAILED"; return 1; }
   sed -i 's/_//g' "out/motoko$1.txt"  # Motoko prints 1_000 for 1000
   if cmp -s "out/motoko$1.txt" "out/rust$1.txt"; then
-    echo "part $1: $(grep -c calls= "out/rust$1.txt") Lists, $(grep -o 'calls=[0-9]*' "out/rust$1.txt" | cut -d= -f2 | paste -sd+ | bc) calls, largest $(grep -o 'most=[0-9]*' "out/rust$1.txt" | cut -d= -f2 | sort -n | tail -1), equal"
+    echo "part $1: $(grep -c calls= "out/rust$1.txt") Lists, $(grep -o 'calls=[0-9]*' "out/rust$1.txt" | cut -d= -f2 | paste -sd+ | bc) calls, largest $(grep -o 'most=[0-9]*' "out/rust$1.txt" | cut -d= -f2 | sort -n | tail -1), $(grep -o 'bytes=[0-9]*' "out/rust$1.txt" | cut -d= -f2 | paste -sd+ | bc) bytes allocated, equal"
   else
     echo "part $1: DIFFERENT, first:"
     diff "out/motoko$1.txt" "out/rust$1.txt" | grep '^[<>]' | head -2; return 1
@@ -35,4 +35,4 @@ for c in "0 at(list,0)" "0 put(list,0,7)" "1 at(list,1)" "1 put(list,1,7)" "6 at
   "8 at(list,8)" "8 put(list,8,7)" "9 at(list,1000000000000)" "9 put(list,1000000000000,7)" "9 at(list,18446744073709551616)" "9 put(list,18446744073709551616,7)"; do
   trap_case $i $c & pids+=($!); i=$((i + 1)); [ $((i % 7)) = 0 ] && { for p in "${pids[@]}"; do wait "$p" || fail=1; done; pids=(); }
 done
-[ $fail = 0 ] && echo "Rust and Motoko: SAME answers and layouts" || { echo "Rust and Motoko: NOT the same"; exit 1; }
+[ $fail = 0 ] && echo "Rust and Motoko: SAME answers, layouts and allocated bytes" || { echo "Rust and Motoko: NOT the same"; exit 1; }

@@ -70,8 +70,25 @@ pub fn call<T: Copy>(list: &mut List<T>, c: Call<T>, meter: &mut Meter) -> (a: A
         final(list)@ =~= after(old(list)@, c),
         right(old(list)@, c, a),
         final(meter).steps() + final(list).savings() <= old(meter).steps() + old(list).savings() + 25,
+        final(meter).slots() - old(meter).slots() <= final(meter).steps() - old(meter).steps(),
+        final(meter).arrays() <= old(meter).arrays() + 3,
+        // The peak: what the List held before, and all that the call allocates.
+        // `r` is the square root of the size, rounded up.
+        forall|r: int|
+            r >= 0 && old(list)@.len() <= #[trigger] (r * r) ==> {
+                &&& old(list).slots() + final(meter).slots() - old(meter).slots() <= old(list)@.len() + 14 * r + 8
+                &&& old(list).arrays() + final(meter).arrays() - old(meter).arrays() <= 5 * r + 7
+            },
 {
-    proof { list.savings_nonneg(); }
+    proof {
+        list.savings_nonneg();
+        assert forall|r: int| r >= 0 && list@.len() <= #[trigger] (r * r) implies {
+            &&& list.slots() + 3 * list.block_index <= list@.len() + 14 * r + 8
+            &&& list.arrays() <= 5 * r + 4
+        } by {
+            list.waste(r);
+        }
+    }
     match c {
         Call::Size => Answer::Number(list.size(meter)),
         Call::IsEmpty => Answer::Bool(list.is_empty(meter)),
@@ -99,15 +116,24 @@ pub fn call<T: Copy>(list: &mut List<T>, c: Call<T>, meter: &mut Meter) -> (a: A
 }
 
 /// `empty()` and then any calls.
-pub fn run<T: Copy>(calls: &Vec<Call<T>>, meter: &mut Meter) -> (r: (List<T>, Vec<Answer<T>>))
+pub fn run<T: Copy>(calls: &Vec<Call<T>>, meter: &mut Meter) -> (res: (List<T>, Vec<Answer<T>>))
     requires
         calls.len() <= MAX_SIZE,
     ensures
-        r.0.wf(),
-        r.0@ == contents(calls@, calls.len() as int),
-        r.1.len() == calls.len(),
-        forall|k: int| 0 <= k < calls.len() ==> right(contents(calls@, k), calls@[k], #[trigger] r.1@[k]),
+        res.0.wf(),
+        res.0@ == contents(calls@, calls.len() as int),
+        res.1.len() == calls.len(),
+        forall|k: int| 0 <= k < calls.len() ==> right(contents(calls@, k), calls@[k], #[trigger] res.1@[k]),
         final(meter).steps() <= old(meter).steps() + 25 * calls.len() + 7,
+        // All memory ever allocated, whether still in use or not.
+        final(meter).slots() <= old(meter).slots() + 25 * calls.len() + 7,
+        final(meter).arrays() <= old(meter).arrays() + 3 * calls.len() + 2,
+        // The memory held at the end depends on the size at the end only.
+        forall|r: int|
+            r >= 0 && res.0@.len() <= #[trigger] (r * r) ==> {
+                &&& res.0.slots() <= res.0@.len() + 8 * r + 5
+                &&& res.0.arrays() <= 5 * r + 4
+            },
 {
     let mut list = List::empty(meter);
     let mut answers: Vec<Answer<T>> = Vec::new();
@@ -121,13 +147,23 @@ pub fn run<T: Copy>(calls: &Vec<Call<T>>, meter: &mut Meter) -> (r: (List<T>, Ve
             answers.len() == k,
             forall|i: int| 0 <= i < k ==> right(contents(calls@, i), calls@[i], #[trigger] answers@[i]),
             meter.steps() + list.savings() <= old(meter).steps() + 25 * k + 7,
+            meter.slots() - old(meter).slots() <= meter.steps() - old(meter).steps(),
+            meter.arrays() <= old(meter).arrays() + 3 * k + 2,
         decreases calls.len() - k,
     {
         let a = call(&mut list, calls[k], meter);
         answers.push(a);
         k += 1;
     }
-    proof { list.savings_nonneg(); }
+    proof {
+        list.savings_nonneg();
+        assert forall|r: int| r >= 0 && list@.len() <= #[trigger] (r * r) implies {
+            &&& list.slots() <= list@.len() + 8 * r + 5
+            &&& list.arrays() <= 5 * r + 4
+        } by {
+            list.waste(r);
+        }
+    }
     (list, answers)
 }
 

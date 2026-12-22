@@ -3,7 +3,7 @@
 # compares the output, 8 parts at a time. Needs out/main (scripts/check.sh).
 . "$(dirname "$(readlink -f "$0")")/../env.sh"; cd "$P"; mkdir -p out
 part() {
-  sed "s/= PART;/= $1;/" compare/Trace.mo > "compare/part$1.gen.mo"
+  sed "s/= PART;/= $1;/" compare/Trace.mo.template > "compare/part$1.gen.mo"
   moc -wasi-system-api "compare/part$1.gen.mo" -o "out/part$1.wasm" || return 1
   wasmtime "out/part$1.wasm" > "out/motoko$1.txt" 2>&1 || { tail -3 "out/motoko$1.txt"; echo "part $1: MOTOKO FAILED"; return 1; }
   "${MAIN:-out/main}" trace "$1" > "out/rust$1.txt" 2>&1 || { tail -3 "out/rust$1.txt"; echo "part $1: RUST FAILED"; return 1; }

@@ -1,6 +1,6 @@
 //! Prints one line per test case: the number of `compare` calls, a hash of
 //! which elements each call got, in order, and a hash of the result.
-//! compare/Trace.mo does the same with the original Motoko; the two outputs
+//! compare/Trace.mo.template does the same with the original Motoko; the two outputs
 //! must be equal. Keep the generators in the two files the same.
 use crate::cost::Meter;
 use crate::recorder::*;
